@@ -53,7 +53,7 @@ impl Mode {
     fn upscale(self) -> bool { matches!(self, Mode::Upscale | Mode::Both) }
 }
 
-pub enum Ev { Log(String), Status(String, f64), Output(PathBuf) }
+pub enum Ev { Scoring(String, Value), Log(String), Status(String, f64), Output(PathBuf) }
 
 #[derive(Debug)]
 pub enum Err { Cancelled, Msg(String) }

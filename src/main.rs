@@ -5,6 +5,7 @@ mod core;
 mod ffi;
 mod i18n;
 mod skin;
+mod vmaf_notice;
 
 use crate::core::{Ctx, Env, Ev, Mode, Outcome};
 use crate::ffi::*;
@@ -194,6 +195,12 @@ fn cli(args: Vec<String>) -> i32 {
     });
     let emit: Arc<dyn Fn(Ev) + Send + Sync> = Arc::new(|e| match e {
         Ev::Log(s) => println!("{s}"),
+        Ev::Scoring(reason, files) => {
+            println!("{}", vmaf_notice::label(&reason).0);
+            if let Some(text) = vmaf_notice::warning(&reason, &files) {
+                if vmaf_notice::first(&reason) { eprintln!("{text}"); }
+            }
+        }
         Ev::Status(s, p) => {
             if p >= 0.0 {
                 println!("  .. {s}")
@@ -414,12 +421,24 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_APP_EVENT => {
+            let mut notices = Vec::new();
             UI.with(|u| {
                 let mut b = u.borrow_mut();
                 let Some(ui) = b.as_mut() else { return };
                 while let Ok(e) = ui.rx.try_recv() {
                     match e {
                         Ev::Log(s) => append_log(ui, &s),
+                        Ev::Scoring(reason, files) => {
+                            let (label, color) = vmaf_notice::label(&reason);
+                            skin::scoring(label, color);
+                            skin::redraw(hwnd);
+                            if let Some(text) = vmaf_notice::warning(&reason, &files) {
+                                if vmaf_notice::first(&reason) {
+                                    append_log(ui, &text);
+                                    notices.push((text, reason == "runtime_files"));
+                                }
+                            }
+                        }
                         Ev::Status(s, p) => {
                             set_text(ui.status, &s);
                             skin::report(&s, p);
@@ -438,6 +457,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 ShowWindow(ui.stop, if running { 5 } else { 0 });
                 EnableWindow(ui.stop, running as i32);
             });
+            for (body, repair) in notices { vmaf_notice::show(hwnd, &body, repair); }
             0
         }
         0x0002 => {

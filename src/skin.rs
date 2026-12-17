@@ -21,8 +21,11 @@ pub fn current(index: usize, total: usize, name: &str) {
     *CURRENT.lock().unwrap() = if name.is_empty() { String::new() } else { format!("{index}/{total}\u{2002}·\u{2002}{name}") };
 }
 /// One line above the progress bar: batch position, stage, then the file name (cut first when long).
+static SCORING: Mutex<Option<(&'static str, u32)>> = Mutex::new(None);
+pub fn scoring(label: &'static str, color: u32) { *SCORING.lock().unwrap() = Some((label, color)); }
 fn status_line() -> String {
-    let stage = STAGE.lock().unwrap().clone();
+    let mut stage = STAGE.lock().unwrap().clone();
+    if let Some((label,_)) = *SCORING.lock().unwrap() { stage = format!("{label} · {stage}"); }
     let cur = CURRENT.lock().unwrap().clone();
     if stage.is_empty() { return t(K::Idle).into(); }
     match cur.split_once('\u{2002}') {
@@ -516,7 +519,8 @@ pub unsafe fn paint(h: HWND) {
         "— FPS".into()
     };
     let c = if BUSY.load(R) { p.accent } else { p.sub };
-    g.txt(24, 524, 712, 24, &status_line(), 13, 400, p.sub, 0);
+    let status_color = SCORING.lock().unwrap().map(|s| s.1).unwrap_or(p.sub);
+    g.txt(24, 524, 712, 24, &status_line(), 13, 400, status_color, 0);
     g.txt(24, 556, 200, 30, &format!("{}%", v / 10), 18, 700, c, 0);
     g.txt(536, 556, 200, 30, &speed, 18, 700, c, 2);
     g.boxy(24, 596, 712, 8, 4, p.line);
@@ -708,6 +712,7 @@ pub fn detail_label() -> &'static str {
     }
 }
 pub fn report(s: &str, p: f64) {
+    *SCORING.lock().unwrap() = None;
     let fps = s
         .split_once(" fps")
         .and_then(|(a, _)| {

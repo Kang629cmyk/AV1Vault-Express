@@ -6,13 +6,49 @@ use std::time::Duration;
 const MARGIN: f64 = 0.005;
 const PINS: &str = include_str!("vmaf-stream.json");
 
-pub(super) fn runtime_ok(root: &Path) -> bool {
-    let pins: HashMap<String, String> =
-        serde_json::from_str(PINS).expect("embedded runtime hashes");
-    pins.len() == 7
-        && pins
-            .iter()
-            .all(|(name, sha)| file_sha256(&root.join(name)).ok().as_ref() == Some(sha))
+fn runtime_issues(root: &Path) -> Value {
+    let pins: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(PINS).expect("embedded hashes");
+    let mut issues = std::collections::BTreeMap::<&str, Vec<String>>::new();
+    for (name, sha) in pins {
+        let kind = match file_sha256(&root.join(&name)) {
+            Ok(hash) if hash == sha => continue,
+            Ok(_) => "corrupt",
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "missing",
+            Err(_) => "unreadable",
+        };
+        issues.entry(kind).or_default().push(name);
+    }
+    json!(issues)
+}
+fn diagnostic(err: &[u8]) -> Option<&'static str> {
+    let msg = String::from_utf8_lossy(err).to_ascii_lowercase();
+    if [
+        "cuda_error_out_of_memory",
+        "cuda out of memory",
+        "cudaerrormemoryallocation",
+    ]
+    .iter()
+    .any(|s| msg.contains(s))
+    {
+        Some("oom")
+    } else if [
+        "cuda_error_insufficient_driver",
+        "cuda_error_system_driver_mismatch",
+        "cuda_error_no_binary_for_gpu",
+        "cuda_error_unsupported_ptx_version",
+        "cuda driver version is insufficient",
+        "cuda_error_no_device",
+    ]
+    .iter()
+    .any(|s| msg.contains(s))
+    {
+        Some("driver")
+    } else if msg.contains("using cpu") {
+        Some("native_cpu")
+    } else {
+        None
+    }
 }
 
 pub(super) fn parse(log: &Path, count: i64) -> R<HashMap<i64, f64>> {
@@ -103,22 +139,25 @@ fn launch(
 pub(super) struct Session {
     root: PathBuf,
     disabled: Option<String>,
+    files: Value,
     pub calls: Vec<Value>,
 }
 impl Session {
     pub fn new(ctx: &Ctx) -> Self {
         let root = ctx.env.root.join("bin/vmaf-stream");
+        let files = runtime_issues(&root);
         let disabled =
             if std::env::var("AV1VAULT_VMAF").is_ok_and(|s| s.eq_ignore_ascii_case("cpu")) {
                 Some("cpu_requested".into())
-            } else if !runtime_ok(&root) {
-                Some("runtime_unavailable_or_invalid".into())
+            } else if files != json!({}) {
+                Some("runtime_files".into())
             } else {
                 None
             };
         Self {
             root,
             disabled,
+            files,
             calls: vec![],
         }
     }
@@ -136,9 +175,11 @@ impl Session {
                 let reason = self
                     .disabled
                     .get_or_insert_with(|| match msg.as_str() {
-                        "cuda_process" | "decoder" | "timeout" | "invalid_json"
-                        | "incomplete_frames" | "invalid_score" | "frame_order"
-                        | "missing_frames" | "native_cpu" | "pipe_inherit" => msg.clone(),
+                        "oom" | "driver" | "cuda_process" | "decoder" | "timeout"
+                        | "invalid_json" | "incomplete_frames" | "invalid_score"
+                        | "frame_order" | "missing_frames" | "native_cpu" | "pipe_inherit" => {
+                            msg.clone()
+                        }
                         _ => "stream_error".to_string(),
                     })
                     .clone();
@@ -156,7 +197,7 @@ impl Session {
         };
         self.calls.push(
             json!({"stage":stage,"backend":if reason.is_some(){"cpu"}else{"cuda_stream"},
-            "reason":reason,"subsample":1,"seconds":start.elapsed().as_secs_f64()}),
+            "reason":reason,"files":self.files,"subsample":1,"seconds":start.elapsed().as_secs_f64()}),
         );
         Ok(stats)
     }
@@ -182,6 +223,7 @@ impl Session {
             if self.disabled.is_some() {
                 return Err("disabled".into());
             }
+            (ctx.emit)(Ev::Scoring(String::new(), Value::Null));
             let decode = |path: &Path, rs: Option<&[(i64, i64)]>| -> R<Process> {
                 let pick = rs
                     .map(|r| format!("select='{}',", ranges_expr(r)))
@@ -237,23 +279,30 @@ impl Session {
                 std::fs::File::create(&err.0)?.into(),
             )?;
             let until = start + Duration::from_secs((count as u64 * 2).max(120));
-            scorer.wait(ctx, until, "cuda_process")?;
+            let result = scorer.wait(ctx, until, "cuda_process");
+            if matches!(result, Err(Err::Cancelled)) {
+                return result.map(|_| Vec::new());
+            }
+            if let Some(reason) = diagnostic(&std::fs::read(&err.0)?) {
+                return Err(reason.into());
+            }
+            result?;
             let end = Instant::now() + Duration::from_secs(5);
             a.wait(ctx, end, "decoder")?;
             b.wait(ctx, end, "decoder")?;
-            if String::from_utf8_lossy(&std::fs::read(&err.0)?)
-                .to_ascii_lowercase()
-                .contains("using cpu")
-            {
-                return Err("native_cpu".into());
-            }
             per_segment(&parse(&log.0, count)?, scored, n)
         })();
         ctx.check()?;
+        let reason = match &gpu {
+            Err(Err::Msg(m)) => self.disabled.clone().unwrap_or_else(|| m.clone()),
+            _ => "near_threshold".to_string(),
+        };
+        let files = self.files.clone();
         self.decide(
             gpu,
             || {
                 ctx.check()?;
+                (ctx.emit)(Ev::Scoring(reason, files));
                 per_segment(
                     &cpu_vmaf(ctx, folder, test, reference, tr, ranges, model, count)?,
                     scored,
@@ -269,10 +318,18 @@ impl Session {
 mod tests {
     use super::*;
     use std::fs;
+    #[test]
+    fn explicit_cuda_errors_only() {
+        assert_eq!(diagnostic(b"CUDA_ERROR_OUT_OF_MEMORY"), Some("oom"));
+        assert_eq!(diagnostic(b"CUDA_ERROR_NO_BINARY_FOR_GPU"), Some("driver"));
+        assert_eq!(diagnostic(b"using CPU"), Some("native_cpu"));
+        assert_eq!(diagnostic(b"unclassified failure"), None);
+    }
     fn session(root: PathBuf) -> Session {
         Session {
             root,
             disabled: None,
+            files: json!({}),
             calls: vec![],
         }
     }
@@ -352,7 +409,11 @@ mod tests {
             root: root.clone(),
         };
         let ctx = Ctx::new(env, Arc::new(AtomicBool::new(false)), Box::new(|_| {}));
-        assert!(!runtime_ok(&root));
+        assert_eq!(
+            runtime_issues(&root)["missing"].as_array().unwrap().len(),
+            6
+        );
+        assert_eq!(runtime_issues(&root)["corrupt"], json!(["vmaf.exe"]));
         let run = |s: &mut Session, final_check| {
             s.score(
                 &ctx,

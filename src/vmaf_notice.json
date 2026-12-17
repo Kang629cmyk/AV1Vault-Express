@@ -1,0 +1,97 @@
+{
+  "title": [
+    "GPU 畫質評分無法使用",
+    "GPU 画质评分无法使用",
+    "GPU quality scoring unavailable"
+  ],
+  "gpu": [
+    "GPU 加速評分",
+    "GPU 加速评分",
+    "GPU scoring"
+  ],
+  "cpu": [
+    "CPU 備援評分",
+    "CPU 备用评分",
+    "CPU fallback"
+  ],
+  "near_threshold": [
+    "CPU 精確複驗",
+    "CPU 精确复验",
+    "CPU threshold check"
+  ],
+  "cpu_requested": [
+    "CPU 評分",
+    "CPU 评分",
+    "CPU scoring"
+  ],
+  "missing": [
+    "缺少元件",
+    "缺少组件",
+    "Missing files"
+  ],
+  "corrupt": [
+    "元件校驗失敗",
+    "组件校验失败",
+    "Checksum mismatch"
+  ],
+  "unreadable": [
+    "無法讀取",
+    "无法读取",
+    "Cannot read"
+  ],
+  "effect": [
+    "已自動切換至 CPU 評分，可能會慢一些。畫質門檻不變，批次會繼續。",
+    "已自动切换至 CPU 评分，可能会慢一些。画质门槛不变，批次会继续。",
+    "Scoring switched to CPU and may take longer. Quality targets are unchanged. The batch will continue."
+  ],
+  "repair": [
+    "請重新下載完整 ZIP，解壓縮至新資料夾，完成本批次後再從新資料夾啟動。",
+    "请重新下载完整 ZIP，解压到新文件夹，完成本批次后再从新文件夹启动。",
+    "Download the full ZIP and extract it into a new folder. Start the new copy after this batch finishes."
+  ],
+  "studio": [
+    "請從原始安裝包或備份還原 runtime/vmaf-stream 內的元件，完成本批次後重新啟動 Studio。",
+    "请从原始安装包或备份恢复 runtime/vmaf-stream 内的组件，完成本批次后重新启动 Studio。",
+    "Restore runtime/vmaf-stream from the original Studio package or backup. Restart Studio after this batch."
+  ],
+  "driver": [
+    "CUDA 回報驅動或裝置相容性問題。請檢查 NVIDIA 驅動與顯示卡支援。",
+    "CUDA 报告驱动或设备兼容性问题。请检查 NVIDIA 驱动与显卡支持。",
+    "CUDA reported a driver or device compatibility issue. Check GPU support and the NVIDIA driver."
+  ],
+  "oom": [
+    "CUDA 回報顯存不足。可關閉其他使用顯示卡的程式。",
+    "CUDA 报告显存不足。可关闭其他使用显卡的程序。",
+    "CUDA ran out of video memory. Close other GPU applications if possible."
+  ],
+  "timeout": [
+    "GPU 評分逾時。",
+    "GPU 评分超时。",
+    "GPU scoring timed out."
+  ],
+  "generic": [
+    "GPU 評分失敗，請查看下方原因代碼。",
+    "GPU 评分失败，请查看下方原因代码。",
+    "GPU scoring failed. The diagnostic code is shown below."
+  ],
+  "download": [
+    "前往下載",
+    "前往下载",
+    "Download ZIP"
+  ],
+  "folder": [
+    "開啟元件位置",
+    "打开组件位置",
+    "Open component folder"
+  ],
+  "keep": [
+    "繼續使用 CPU",
+    "继续使用 CPU",
+    "Continue with CPU"
+  ],
+  "error": [
+    "無法開啟連結，請手動開啟",
+    "无法打开链接，请手动打开",
+    "Could not open the link. Open manually"
+  ]
+}
