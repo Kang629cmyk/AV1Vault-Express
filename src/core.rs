@@ -539,25 +539,20 @@ fn final_pick(ranges: &[(i64, i64)], download: &str) -> String {
 }
 
 /// Per-frame VMAF on the selected output frames; ranges are [first, end) frame indices.
-fn vmaf(ctx: &Ctx, folder: &Path, test: &Path, refp: &Path, tr: Option<&[(i64, i64)]>, rr: &[(i64, i64)], model: &str, subsample: i64, hw: bool) -> R<HashMap<i64, f64>> {
+#[path="vmaf_stream.rs"]
+mod vmaf_stream;
+
+fn cpu_vmaf(ctx: &Ctx, folder: &Path, test: &Path, refp: &Path, tr: Option<&[(i64, i64)]>, rr: &[(i64, i64)], model: &str, count: i64) -> R<HashMap<i64, f64>> {
     let log = format!("vmaf-{}.json", rand_hex());
     let side = |i: usize, r: Option<&[(i64, i64)]>| {
         let pick = r.map(|r| format!("select='{}',", ranges_expr(r))).unwrap_or_default();
         format!("[{i}:v]{pick}setpts=N/(25*TB),format=yuv420p10le")
     };
-    let graph = format!("{}[a];{}[b];[a][b]libvmaf=model=version={model}:n_threads=8:n_subsample={subsample}:log_fmt=json:log_path={log}", side(0, tr), side(1, Some(rr)));
-    let tries: Vec<bool> = if hw { vec![true, false] } else { vec![false] };
-    for (i, use_hw) in tries.iter().enumerate() {
-        let mut a = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error"];
-        if *use_hw { a.extend(args!["-hwaccel", "cuda"]); }
-        a.extend(args!["-i", test, "-i", refp, "-lavfi", &graph, "-f", "null", "-"]);
-        match ctx.run(&a, Some(folder)) { Ok(_) => break, Err(Err::Msg(m)) if i + 1 < tries.len() => { let _ = m; } Err(e) => return Err(e) }
-    }
-    let path = folder.join(&log);
-    let data: Value = serde_json::from_str(&std::fs::read_to_string(&path)?).map_err(|e| Err::Msg(format!("vmaf log: {e}")))?;
-    let _ = std::fs::remove_file(&path);
-    Ok(data["frames"].as_array().into_iter().flatten()
-        .filter_map(|f| Some((f["frameNum"].as_i64()?, f["metrics"]["vmaf"].as_f64()?))).collect())
+    let graph = format!("{}[a];{}[b];[a][b]libvmaf=model=version={model}:n_threads=8:n_subsample=1:log_fmt=json:log_path={log}", side(0, tr), side(1, Some(rr)));
+    let path = vmaf_stream::Temp(folder.join(&log));
+    let a = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-i", test, "-i", refp, "-lavfi", &graph, "-f", "null", "-"];
+    ctx.run(&a, Some(folder))?;
+    vmaf_stream::parse(&path.0, count)
 }
 
 #[derive(Clone)]
@@ -730,7 +725,7 @@ fn convert_inner(ctx: &Ctx, source: &Path, mode: Mode, runtime_hash: &str) -> R<
         "runtime": runtime_hash, "output_revision": OUTPUT_REVISION, "out": [job.out_w, job.out_h],
         "upscaler": if job.upscale { json!(format!("RTX VSR Q{VSR_QUALITY}")) } else { Value::Null },
         "rate": tl0.rate.s(), "interpolation": if tl0.interp { json!("fruc") } else { Value::Null }, "layout": job.layout.id(),
-        "gates": [TARGET_VMAF, TARGET_P5], "cq_range": [CQ_MIN, CQ_MAX], "preset": PRESET, "samples": [SAMPLES, SAMPLE_SECONDS],
+        "search_subsample": 1, "gates": [TARGET_VMAF, TARGET_P5], "cq_range": [CQ_MIN, CQ_MAX], "preset": PRESET, "samples": [SAMPLES, SAMPLE_SECONDS],
     });
     let report_for = |e: &Value| report_dir.join(format!("{stem}.{}.json", report_id(e)));
     let report_path = report_for(&effective);
@@ -806,10 +801,12 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
     process(ctx, job, tl, &clip, &reference_tail(&refp, depth), false, &mut |_, _| {})?;
     times.insert("sample_prepare".into(), json!(t0.elapsed().as_secs_f64()));
 
-    // 2. CQ: the largest whose every sample span meets the gates (search trials score every 3rd frame).
+    // 2. Score every frame within each sample span, in search and final verification.
+    let mut scoring = vmaf_stream::Session::new(ctx);
     let t0 = Instant::now();
     let key = format!("{}x{}|{}|{}|{}|{}|{}|{}|{}", job.out_w, job.out_h, if tl.interp { "fruc" } else { "none" }, if job.upscale { VSR_QUALITY } else { 0 },
                       depth, model, TARGET_VMAF, TARGET_P5, PRESET);
+    let key = format!("{key}|subsample=1");
     let hint = load_hint(ctx, &key);
     let mut trials: Vec<Value> = Vec::new();
     let mut trial = |q: i64| -> R<bool> {
@@ -817,12 +814,11 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
         ctx.status(tf(K::TryCq, &[&q, &(trials.len() + 1), &hint_txt]), (8 + 3 * trials.len() as i64).min(24) as f64);
         let test = work.join(format!("trial-q{q}.mkv"));
         process(ctx, job, tl, &clip, &encode_tail(q, &test, depth), false, &mut |_, _| {})?;
-        let scores = vmaf(ctx, work, &test, &refp, Some(&clip_ranges), &clip_ranges, model, 3, true)?;
+        let segs = scoring.score(ctx, work, &test, &refp, &clip_ranges, model, (job.out_w, job.out_h), false)?;
         let size = std::fs::metadata(&test).map(|m| m.len()).unwrap_or(0);
         let _ = std::fs::remove_file(&test);
-        let segs = per_segment(&scores, sp.scored, n)?;
         let ok = passes(&segs);
-        trials.push(json!({"cq": q, "passes": ok, "sample_bytes": size, "clips": segs.iter().map(stat_json).collect::<Vec<_>>(), "subsample": 3}));
+        trials.push(json!({"cq": q, "passes": ok, "sample_bytes": size, "clips": segs.iter().map(stat_json).collect::<Vec<_>>(), "subsample": 1}));
         Ok(ok)
     };
     let (best, method) = find_cq(&mut trial, CQ_MIN, CQ_MAX, hint)?;
@@ -895,7 +891,7 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
         // Return all verification errors through one path so even an early probe,
         // decode or scoring error preserves the rejected file. Never preserve on cancel.
         let picked = work.join("final-samples.mkv");
-        let verify = || -> R<_> {
+        let mut verify = || -> R<_> {
             let out_meta = probe(ctx, &partial)?;
             let packets = packet_count(ctx, &partial)?;
             let down = format!(",hwdownload,format={}", if depth == 8 { "nv12" } else { "p010le" });
@@ -933,7 +929,7 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
             }
             if packet_count(ctx, &picked)? != n as i64 * sp.scored { problems.push("sampled frame count of the output does not match".into()); }
             if !problems.is_empty() { return Err(problems.join("; ").into()); }
-            let finals = per_segment(&vmaf(ctx, work, &picked, &refp, None, &clip_ranges, model, 1, false)?, sp.scored, n)?;
+            let finals = scoring.score(ctx, work, &picked, &refp, &clip_ranges, model, (job.out_w, job.out_h), true)?;
             if finals.len() != n || finals.iter().any(|c| c.frames != sp.scored as usize) {
                 return Err("incomplete final VMAF coverage".into());
             }
@@ -1001,8 +997,8 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
         "resolution": {"source": [job.w, job.h], "output": [job.out_w, job.out_h], "upscaler": effective["upscaler"]},
         "interpolation": {"engine": if tl.interp { "fruc" } else { "none" }, "per_eye": job.layout != Layout::D2, "expected_frames": tl.expected, "ideal_frames": tl.ideal},
         "encoder": {"codec": "av1_nvenc", "preset": PRESET, "cq": q, "cq_selection": if selected != q { "lowered after final sample check" } else { note }, "bit_depth": depth,
-                    "cq_search": {"selected_cq": selected, "method": method, "start": hint, "trials": trials.len()}},
-        "quality_audit": {"status": "sampled", "model": model, "gates": {"mean": TARGET_VMAF, "p5": TARGET_P5}, "search_trials": trials,
+                    "cq_search": {"subsample": 1, "scoring": "every_frame", "selected_cq": selected, "method": method, "start": hint, "trials": trials.len()}},
+        "quality_audit": {"status": "sampled", "model": model, "gates": {"mean": TARGET_VMAF, "p5": TARGET_P5}, "search_trials": trials, "vmaf_calls": scoring.calls,
                           "attempts": attempts, "final_output_clips": clips,
                           "final_samples_pass": final_ok, "scored_frames": scored_frames, "total_frames": packets,
                           "coverage": scored_frames as f64 / packets as f64, "mean": mean,

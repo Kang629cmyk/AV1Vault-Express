@@ -1,0 +1,17 @@
+# Express 串流驗收版
+
+本機測試分支，版本資源暫時沿用 1.0.1，請勿覆蓋正式安裝或對外發布。四種模式都在原有的抽樣區間內逐幀評分。完整解碼、三段驗收、CQ 補救與品質警告仍沿用原流程。新評分密度使用獨立提示鍵與報告識別，舊抽格成品可能重新編碼，驗收時請用隔離的片源副本。
+
+## 建置
+
+在 Windows 主機先用 build.cmd test --offline --locked 跑離線測試，再用 build.cmd build --release --offline --locked 編譯。執行 tools/stage-stream-lab.ps1，Base 指向原始免安裝版，Stream 指向 Studio 隔離版的 runtime/vmaf-stream。目的地是新的 package/stream-lab。免安裝版執行時無需 Python 或其他專案。
+
+## 驗收
+
+程式載入 bin/vmaf-stream 內的七個可選檔案，每片依編譯時內嵌的 SHA-256 核對。此 CUDA 執行檔為本機 sm_89 實驗版。使用雙路 FFmpeg 將 yuv420p10le 影格透過 Windows 匿名管線送到 CUDA 評分器。影格經過系統記憶體，不寫入額外 YUV 檔。
+
+可在啟動前設定環境變數 AV1VAULT_VMAF=cpu 做 CPU 對照。此選項只控制 VMAF。不會停用硬體編碼、補幀或升頻。
+
+檢查 quality_audit.vmaf_calls 的 stage、backend、reason、seconds 和 subsample。任一段平均或 P5 距 93 或 91 不超過 0.005，該次整組交由 CPU 重新評分，保留跨段時間特徵。元件缺失、雜湊不符、解碼或 CUDA 程序異常、逾時、缺幀和分數異常均改用 CPU 至本片結束。取消直接停止。CPU 也失敗時上報錯誤。
+
+待實機驗證四種模式、1080p、4K、VR、短片、取消及 GPU 記憶體不足。離線測試使用模擬程序，無法證明 GPU 實際吞吐或分數一致。
