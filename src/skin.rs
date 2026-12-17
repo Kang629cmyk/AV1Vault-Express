@@ -1,8 +1,8 @@
 use super::*;
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize};
 use Ordering::Relaxed as R;
-/// Client height in 96-dpi units; the bottom 40 hold the version and the 月影幽蘭 signature.
-pub const CLIENT_H: i32 = 664;
+/// Client height in 96-dpi units; below the progress bar only the version line.
+pub const CLIENT_H: i32 = 644;
 pub const THEME: usize = 111;
 pub const COLOR: usize = 112;
 const THEMES: [&str; 3] = ["system", "light", "dark"];
@@ -160,16 +160,21 @@ struct BitmapInfo {
     important: u32,
     colors: u32,
 }
-/// 月影幽蘭 signature, pre-scaled for 100 / 125 / 150 / 200 % (tools/brand_raw.py): u32 width, u32 height,
+/// 月影幽蘭 signature, pre-scaled for 100 / 125 / 150 / 200 % (tools/watermark.ps1): u32 width, u32 height,
 /// then top-down premultiplied BGRA. Embedded, so the program never reads brand files at run time.
 const SIGNATURES: [&[u8]; 4] = [
-    include_bytes!("../assets/brand/moon-jade-signature-28px.bgra"),
-    include_bytes!("../assets/brand/moon-jade-signature-35px.bgra"),
-    include_bytes!("../assets/brand/moon-jade-signature-42px.bgra"),
-    include_bytes!("../assets/brand/moon-jade-signature-56px.bgra"),
+    include_bytes!("../assets/brand/moon-jade-watermark-96.bgra"),
+    include_bytes!("../assets/brand/moon-jade-watermark-120.bgra"),
+    include_bytes!("../assets/brand/moon-jade-watermark-144.bgra"),
+    include_bytes!("../assets/brand/moon-jade-watermark-192.bgra"),
 ];
-/// Signature height in 96-dpi units; smaller sizes blur the strokes of 蘭.
-const SIGNATURE_H: i32 = 28;
+// Match Factory Trainer's 308 x 98 logical box, Uniform fit and 0.15 opacity.
+const SIGNATURE_H: i32 = 98;
+const SIGNATURE_W: i32 = 308;
+const SIGNATURE_ALPHA: u32 = (255 * 15 + 50) / 100;
+// Above the progress bar (y 596), behind the FPS figure. The source keeps ~6.5 % transparent margin
+// below the strokes, so the visible logo ends about 8 px above the bar.
+const WATERMARK_TOP: i32 = 596 - SIGNATURE_H + 2;
 /// Draws the signature with its right edge at `right` and top at `top` (device pixels), always in its own
 /// jade colours: it ignores the accent colour and the theme.
 unsafe fn signature(dc: HANDLE, right: i32, top: i32) {
@@ -208,8 +213,10 @@ unsafe fn signature(dc: HANDLE, right: i32, top: i32) {
     let src = CreateCompatibleDC(dc);
     let old = SelectObject(src, bmp);
     let dw = w * want / h;
-    // AC_SRC_OVER, constant alpha 255, AC_SRC_ALPHA (per-pixel premultiplied alpha)
-    AlphaBlend(dc, right - dw, top, dw, want, src, 0, 0, w, h, 0x01ff_0000);
+    let left = right - (s(SIGNATURE_W) + dw) / 2;
+    // Apply global opacity once, preserving each pixel's premultiplied alpha.
+    let blend = 0x0100_0000 | (SIGNATURE_ALPHA << 16);
+    AlphaBlend(dc, left, top, dw, want, src, 0, 0, w, h, blend);
     SelectObject(src, old);
     DeleteDC(src);
     DeleteObject(bmp);
@@ -499,6 +506,8 @@ pub unsafe fn paint(h: HWND) {
             1,
         );
     }
+    // Background layer only: keep the progress bar, FPS and labels unobscured.
+    signature(mem, s(736 - 4), s(WATERMARK_TOP));
     let v = PROG.load(R) as i32;
     let fps = FPS.load(R);
     let speed = if fps > 0 {
@@ -514,9 +523,7 @@ pub unsafe fn paint(h: HWND) {
     if v > 0 {
         g.boxy(24, 596, (712 * v / 1000).max(8), 8, 4, p.accent);
     }
-    // Footer: version on the left, the 月影幽蘭 signature on the right.
-    g.txt(24, 624, 300, SIGNATURE_H, concat!("v", env!("CARGO_PKG_VERSION")), 13, 400, p.sub, 0);
-    signature(mem, s(736), s(624));
+    g.txt(24, 612, 300, 20, concat!("v", env!("CARGO_PKG_VERSION")), 13, 400, p.sub, 0);
     BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, 0x00cc0020);
     SelectObject(mem, old);
     DeleteObject(bmp);
