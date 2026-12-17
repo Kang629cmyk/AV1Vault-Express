@@ -21,9 +21,9 @@ Unzip and run: no install, no Python, no FFmpeg setup. The whole pipeline runs o
 
 - **Fixed fastest settings.** Nothing to tune: you only pick one of the four modes above.
 - **Automatic quality.** CQ is searched per video so the sampled spans reach a mean VMAF ≥ 93 and P5 ≥ 91 (P5 is the worst 5% of frames). The previous video's CQ is only a starting point; the result is always measured.
-- **Automatic checks.** The output is fully decoded on the GPU. Frame count, audio, subtitles, chapters and length are checked, the sampled spans are re-scored with VMAF, and a SHA-256 is computed. Reports go to `.reports` in the output folder.
+- **Automatic checks.** The output is fully decoded on the GPU. Frame count, audio, subtitles, chapters and length are checked, the sampled spans are re-scored with VMAF, and a SHA-256 is computed. If the re-scored samples miss the targets, the video is re-encoded at CQ − 1, up to two retries; if it still misses, the last output is kept and marked "below quality target". Reports go to `.reports` in the output folder.
 - **Originals are never touched.** Results go to an `AV1Vault-Express` folder beside each video. Nothing is overwritten; a number is added when a name already exists.
-- **Smart skip.** Videos already converted with the same effective settings are skipped.
+- **Smart skip.** Videos already converted with the same effective settings are skipped. A video that stayed below the quality target with the same version and settings is not redone either, but it is counted as "below quality target" in the batch result.
 - **VR.** Side-by-side and top-bottom videos are interpolated and upscaled **per eye**, so the two views never bleed into each other.
 - **Interface.** Traditional Chinese, Simplified Chinese and English; Light, Dark or System theme; five accent colours. Language, colours and mode are remembered.
 
@@ -31,11 +31,11 @@ The line above the progress bar shows batch position, stage and file name, for e
 
 ## Usage
 
-1. Download `AV1Vault-Express-v1.0.0-win64.zip` from [Releases](../../releases) and extract it anywhere (non-ASCII paths are fine).
+1. Download `AV1Vault-Express-v1.0.1-win64.zip` from [Releases](../../releases) and extract it anywhere (non-ASCII paths are fine).
 2. Run `AV1Vault-Express.exe` and pick a mode.
 3. Drop videos or folders on the window, or click "Select videos to start". You can also drop videos onto the exe icon; it uses the last mode.
 
-**Requirements:** NVIDIA GeForce RTX 40 series or newer (AV1 hardware encoder), a recent NVIDIA driver, Windows 10/11 64-bit.
+**Requirements:** NVIDIA GeForce RTX 40 series or newer (AV1 hardware encoder), a recent NVIDIA driver, Windows 10/11 64-bit. For 4K, 16 GB of system memory or more is recommended (a 4K 10-bit short clip used about 4.5–4.9 GB during verification).
 
 **Limits:**
 - Variable-frame-rate videos are skipped.

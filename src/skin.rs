@@ -639,7 +639,7 @@ pub fn report(s: &str, p: f64) {
         _ => s.to_string(),
     };
     *STAGE.lock().unwrap() = stage;
-    if p == -1. {
+    if p == -1. || p == -4. {
         progress(100.);
     } else if p < 0. {
         progress(0.);

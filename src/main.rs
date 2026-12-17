@@ -52,14 +52,14 @@ struct Batch {
     cancel: Arc<AtomicBool>,
 }
 
-fn worker(batch: Arc<Batch>, emit: Arc<dyn Fn(Ev) + Send + Sync>) -> (usize, usize, usize) {
+fn worker(batch: Arc<Batch>, emit: Arc<dyn Fn(Ev) + Send + Sync>) -> (usize, usize, usize, usize) {
     let emit2 = emit.clone();
     let ctx = Ctx::new(
         Env::locate(),
         batch.cancel.clone(),
         Box::new(move |e| emit2(e)),
     );
-    let (mut done, mut skipped, mut failed) = (0, 0, 0);
+    let (mut done, mut skipped, mut below, mut failed) = (0, 0, 0, 0);
     emit(Ev::Status(t(K::Preflight).into(), 0.0));
     let pre = (|| -> core::R<String> {
         for p in [&ctx.env.nvencc, &ctx.env.ffmpeg, &ctx.env.ffprobe] {
@@ -80,7 +80,7 @@ fn worker(batch: Arc<Batch>, emit: Arc<dyn Fn(Ev) + Send + Sync>) -> (usize, usi
             q.clear();
             batch.running.store(false, Ordering::SeqCst);
             emit(Ev::Status(e.to_string(), -2.));
-            return (0, 0, failed);
+            return (0, 0, 0, failed);
         }
     };
     let mut index = 0;
@@ -109,6 +109,7 @@ fn worker(batch: Arc<Batch>, emit: Arc<dyn Fn(Ev) + Send + Sync>) -> (usize, usi
         match core::convert(&ctx, &item.0, item.1, &runtime) {
             Outcome::Done => done += 1,
             Outcome::Skipped => skipped += 1,
+            Outcome::BelowTarget => below += 1,
             Outcome::Failed => failed += 1,
         }
     }
@@ -116,19 +117,21 @@ fn worker(batch: Arc<Batch>, emit: Arc<dyn Fn(Ev) + Send + Sync>) -> (usize, usi
     if batch.cancel.load(Ordering::SeqCst) {
         emit(Ev::Log(t(K::Stopped).into()));
     }
-    emit(Ev::Log(tf(K::BatchDone, &[&done, &skipped, &failed])));
+    emit(Ev::Log(tf(K::BatchDone, &[&done, &skipped, &below, &failed])));
     let value = if batch.cancel.load(Ordering::SeqCst) {
         -3.0
     } else if failed > 0 {
         -2.0
+    } else if below > 0 {
+        -4.0 // finished, but some results are below the quality target
     } else {
         -1.0
     };
     emit(Ev::Status(
-        tf(K::BatchDone, &[&done, &skipped, &failed]),
+        tf(K::BatchDone, &[&done, &skipped, &below, &failed]),
         value,
     ));
-    (done, skipped, failed)
+    (done, skipped, below, failed)
 }
 
 /// Queue dropped paths; start the worker if it is idle. Returns false when nothing was found.
@@ -209,8 +212,8 @@ fn cli(args: Vec<String>) -> i32 {
         .unwrap()
         .extend(files.into_iter().map(|f| (f, mode)));
     batch.running.store(true, Ordering::SeqCst);
-    let (_, _, failed) = worker(batch, emit);
-    if failed > 0 {
+    let (_, _, below, failed) = worker(batch, emit);
+    if failed > 0 || below > 0 {
         1
     } else {
         0
@@ -420,7 +423,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         Ev::Status(s, p) => {
                             set_text(ui.status, &s);
                             skin::report(&s, p);
-                            if p == -2.0 {
+                            if p == -2.0 || p == -4.0 {
                                 skin::show_details(hwnd, ui);
                             }
                             skin::redraw(hwnd);

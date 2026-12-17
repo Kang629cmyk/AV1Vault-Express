@@ -6,6 +6,7 @@
 //! spans go through the SAME processing twice (lossless reference vs AV1), so VMAF measures the
 //! compression loss only. The previous film's CQ is only where the search starts: every answer is
 //! bracketed by a measured pass and a measured failure at CQ+1.
+//! Only a verified full encode can be reused. Retry at lower CQ if its samples miss the gates.
 //!
 //! VR (side-by-side / top-bottom): each eye is cropped and interpolated / upscaled on its own, then
 //! the eyes are stacked again, so motion search and scaling never mix the two eyes.
@@ -520,6 +521,23 @@ fn sample_plan(count: i64, mult: Q, src_rate: Q) -> R<Samples> {
 
 fn ranges_expr(r: &[(i64, i64)]) -> String { r.iter().map(|(a, b)| format!("between(n,{a},{})", b - 1)).collect::<Vec<_>>().join("+") }
 
+/// select emits each frame once even if it matches multiple spans. Short films
+/// can have overlapping ranges, so concatenate independent trims in sample order.
+fn final_pick(ranges: &[(i64, i64)], download: &str) -> String {
+    if !ranges.windows(2).any(|r| r[0].1 > r[1].0) {
+        return format!("select='{}',setpts=N/(25*TB){download}", ranges_expr(ranges));
+    }
+    let n = ranges.len();
+    let mut graph = format!("split={n}");
+    for i in 0..n { graph.push_str(&format!("[r{i}]")); }
+    for (i, (a, b)) in ranges.iter().enumerate() {
+        graph.push_str(&format!(";[r{i}]trim=start_frame={a}:end_frame={b}{download},setpts=PTS-STARTPTS[s{i}]"));
+    }
+    graph.push(';');
+    for i in 0..n { graph.push_str(&format!("[s{i}]")); }
+    format!("{graph}concat=n={n}:v=1:a=0,setpts=N/(25*TB)")
+}
+
 /// Per-frame VMAF on the selected output frames; ranges are [first, end) frame indices.
 fn vmaf(ctx: &Ctx, folder: &Path, test: &Path, refp: &Path, tr: Option<&[(i64, i64)]>, rr: &[(i64, i64)], model: &str, subsample: i64, hw: bool) -> R<HashMap<i64, f64>> {
     let log = format!("vmaf-{}.json", rand_hex());
@@ -639,7 +657,49 @@ pub fn human(bytes: u64) -> String {
 
 // ---------------------------------------------------------------- one film
 
-pub enum Outcome { Done, Skipped, Failed }
+const MAX_RETRIES: usize = 2;
+
+fn retry_cq(q: i64, retries: usize, passed: bool) -> Option<i64> {
+    if passed || q <= CQ_MIN || retries >= MAX_RETRIES { None } else { Some(q - 1) }
+}
+
+/// What an earlier report for these exact settings lets this run do with the film.
+#[derive(Debug, PartialEq)]
+enum Prior { Verified, BelowTarget, Redo }
+
+fn prior_outcome(report: &Value, effective: &Value) -> Prior {
+    if report["effective"] != *effective { return Prior::Redo; }
+    if report["status"] == "completed" && report["quality_audit"]["final_samples_pass"] == true { return Prior::Verified; }
+    // Same version and settings: retrying again would repeat the same encodes, so keep the last result.
+    // v1.0.0 never wrote "quality_failed"; its below-target results are redone.
+    if report["status"] == "quality_failed" && report["version"] == env!("CARGO_PKG_VERSION")
+        && report["quality_audit"]["final_samples_pass"] == false {
+        return Prior::BelowTarget;
+    }
+    Prior::Redo
+}
+
+fn report_id(effective: &Value) -> String {
+    format!("{:x}", Sha256::digest(effective.to_string()))[..16].to_string()
+}
+
+// v1.0.0 included the UI executable in the manifest hash. Reconstruct that exact
+// manifest only for a verified package with the same remaining files.
+fn legacy_runtime(manifest: &str) -> Option<String> {
+    const OLD: &str = "ee77a30aea7f6738cb029d118a8ff63807e7cfe287e1e7ea5bdd6f595d694f5c";
+    let mut old = String::new();
+    for line in manifest.lines() {
+        if line.ends_with(" *AV1Vault-Express.exe") {
+            old.push_str("26c587d629d0e13c4c7e665316ef61473d5327b124f8cfd9405e2e09241becb6 *AV1Vault-Express.exe");
+        } else {
+            old.push_str(line);
+        }
+        old.push('\n');
+    }
+    (format!("{:x}", Sha256::digest(old)) == OLD).then(|| OLD.to_owned())
+}
+
+pub enum Outcome { Done, Skipped, BelowTarget, Failed }
 
 pub fn convert(ctx: &Ctx, source: &Path, mode: Mode, runtime_hash: &str) -> Outcome {
     match convert_inner(ctx, source, mode, runtime_hash) {
@@ -672,15 +732,31 @@ fn convert_inner(ctx: &Ctx, source: &Path, mode: Mode, runtime_hash: &str) -> R<
         "rate": tl0.rate.s(), "interpolation": if tl0.interp { json!("fruc") } else { Value::Null }, "layout": job.layout.id(),
         "gates": [TARGET_VMAF, TARGET_P5], "cq_range": [CQ_MIN, CQ_MAX], "preset": PRESET, "samples": [SAMPLES, SAMPLE_SECONDS],
     });
-    let ident = { let mut h = Sha256::new(); h.update(effective.to_string()); format!("{:x}", h.finalize())[..16].to_string() };
-    let report_path = report_dir.join(format!("{stem}.{ident}.json"));
-    if let Ok(prev) = std::fs::read_to_string(&report_path) {
+    let report_for = |e: &Value| report_dir.join(format!("{stem}.{}.json", report_id(e)));
+    let report_path = report_for(&effective);
+    let mut expected = effective.clone();
+    let mut prior = report_path.clone();
+    // A current failed report takes precedence over any legacy success.
+    if !prior.exists() {
+        if let Some(old) = std::fs::read_to_string(ctx.env.root.join("SHA256SUMS.txt")).ok()
+            .and_then(|text| legacy_runtime(&text)) {
+            expected["runtime"] = json!(old);
+            prior = report_for(&expected);
+        }
+    }
+    if let Ok(prev) = std::fs::read_to_string(prior) {
         if let Ok(p) = serde_json::from_str::<Value>(&prev) {
             let out = PathBuf::from(p["output"].as_str().unwrap_or(""));
-            if p["status"] == "completed" && p["effective"] == effective {
+            let prior = prior_outcome(&p, &expected);
+            if prior != Prior::Redo {
                 if let Ok(m) = std::fs::metadata(&out) {
-                    if json!(m.len()) == p["output_bytes"] && json!(mtime_ns(&m)) == p["output_mtime_ns"] {
-                        ctx.log(tf(K::Skipped, &[&out.file_name().unwrap_or_default().to_string_lossy()]));
+                    if m.is_file() && json!(m.len()) == p["output_bytes"] && json!(mtime_ns(&m)) == p["output_mtime_ns"] {
+                        let name = out.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        if prior == Prior::BelowTarget {
+                            ctx.log(tf(K::SkippedBelow, &[&name, &p["encoder"]["cq"]]));
+                            return Ok(Outcome::BelowTarget);
+                        }
+                        ctx.log(tf(K::Skipped, &[&name]));
                         return Ok(Outcome::Skipped);
                     }
                 }
@@ -755,113 +831,179 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
     sizes.sort();
     if sizes.windows(2).any(|w| w[1].1 >= w[0].1) { return Err("the encoder did not respond to CQ (file size did not drop as CQ rose)".into()); }
     let (q, note) = match best {
-        Some(b) => { save_hint(ctx, &key, b); (b, "largest CQ whose sample spans all pass") }
+        Some(b) => (b, "largest CQ whose sample spans all pass"),
         None => { ctx.log(t(K::LowQuality).into()); (CQ_MIN, "even the lowest CQ missed the gates") }
     };
     times.insert("quality_search".into(), json!(t0.elapsed().as_secs_f64()));
 
-    // 3. Full pass.
-    let t0 = Instant::now();
-    let video = work.join("video.mkv");
-    let total = tl.expected.unwrap_or(tl.ideal);
-    process(ctx, job, tl, source, &encode_tail(q, &video, depth), true, &mut |f, fps| {
-        ctx.status(tf(K::Gpu, &[&f, &total, &format!("{fps:.1}"), &q]), 25.0 + 60.0 * (f as f64 / total.max(1) as f64).min(1.0));
-    })?;
-    times.insert("encode".into(), json!(t0.elapsed().as_secs_f64()));
+    let selected = q;
+    let mut q = selected;
+    let mut attempts = Vec::new();
+    let mut totals = [0.0; 3];
+    let (partial, base, ext, packets, decoded, decode_path, sync, sha, clips, mean, scored_frames, final_ok) = loop {
+        ctx.check()?;
+        let retry = attempts.len();
+        let prefix = if retry == 0 { String::new() } else {
+            let message = tf(K::Retry, &[&retry, &MAX_RETRIES]);
+            ctx.log(format!("{message} · CQ {q}"));
+            format!("{message} · ")
+        };
+        // Re-estimate the remaining work only when an additional pass becomes necessary.
+        let status = |message: String, pct: f64| {
+            let pct = 25.0 + (75.0 * retry as f64 + pct - 25.0) / (retry + 1) as f64;
+            ctx.status(format!("{prefix}{message}"), pct);
+        };
+        status(tf(K::Gpu, &[&0, &tl.expected.unwrap_or(tl.ideal), &"0.0", &q]), 25.0);
+        // 3. Full pass.
+        let t0 = Instant::now();
+        let video = work.join("video.mkv");
+        let total = tl.expected.unwrap_or(tl.ideal);
+        process(ctx, job, tl, source, &encode_tail(q, &video, depth), true, &mut |f, fps| {
+            status(tf(K::Gpu, &[&f, &total, &format!("{fps:.1}"), &q]), 25.0 + 60.0 * (f as f64 / total.max(1) as f64).min(1.0));
+        })?;
+        let encode_s = t0.elapsed().as_secs_f64();
 
-    // 4. Mux: copy every audio / subtitle / chapter stream and container metadata from the source.
-    let t0 = Instant::now();
-    ctx.status(t(K::Mux).into(), 86.0);
-    let mut tags = vec![if job.upscale { format!("{}p", job.out_h) } else { "Original".into() },
-                        format!("{}fps", format!("{:.3}", tl.rate.f()).trim_end_matches('0').trim_end_matches('.'))];
-    if tl.interp { tags.push("FRUC".into()); }
-    if job.upscale { tags.push(format!("VSRq{VSR_QUALITY}")); }
-    let has_subs = streams(meta).iter().any(|s| s["codec_type"] == "subtitle");
-    let base = format!("{stem}.{}.AV1", tags.join("."));
-    let exts: &[&str] = if has_subs { &["mkv"] } else { &["mp4", "mkv"] };
-    let mut chosen = None;
-    for (i, ext) in exts.iter().enumerate() {
-        let partial = out_dir.join(format!("{base}.{ext}.partial"));
-        let mut a = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", &video, "-i", source,
-                          "-map", "0:v:0", "-map", "1:a?", "-map", "1:s?", "-map_chapters", "1", "-map_metadata", "1", "-c", "copy"];
-        if *ext == "mp4" { a.extend(args!["-movflags", "+faststart"]); }
-        a.extend(args!["-f", if *ext == "mp4" { "mp4" } else { "matroska" }, &partial]);
-        match ctx.run(&a, None) {
-            Ok(_) => { chosen = Some((partial, *ext)); break; }
-            Err(Err::Msg(m)) if i + 1 < exts.len() => { let _ = std::fs::remove_file(&partial); let _ = m; }
-            Err(e) => { let _ = std::fs::remove_file(&partial); return Err(e); }
+        // 4. Mux: copy every audio / subtitle / chapter stream and container metadata from the source.
+        let t0 = Instant::now();
+        status(t(K::Mux).into(), 86.0);
+        let mut tags = vec![if job.upscale { format!("{}p", job.out_h) } else { "Original".into() },
+                            format!("{}fps", format!("{:.3}", tl.rate.f()).trim_end_matches('0').trim_end_matches('.'))];
+        if tl.interp { tags.push("FRUC".into()); }
+        if job.upscale { tags.push(format!("VSRq{VSR_QUALITY}")); }
+        let has_subs = streams(meta).iter().any(|s| s["codec_type"] == "subtitle");
+        let base = format!("{stem}.{}.AV1", tags.join("."));
+        let exts: &[&str] = if has_subs { &["mkv"] } else { &["mp4", "mkv"] };
+        let mut chosen = None;
+        for (i, ext) in exts.iter().enumerate() {
+            let partial = work.join(format!("mux.{ext}.partial"));
+            let mut a = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", &video, "-i", source,
+                              "-map", "0:v:0", "-map", "1:a?", "-map", "1:s?", "-map_chapters", "1", "-map_metadata", "1", "-c", "copy"];
+            if *ext == "mp4" { a.extend(args!["-movflags", "+faststart"]); }
+            a.extend(args!["-f", if *ext == "mp4" { "mp4" } else { "matroska" }, &partial]);
+            match ctx.run(&a, None) {
+                Ok(_) => { chosen = Some((partial, *ext)); break; }
+                Err(Err::Msg(m)) if i + 1 < exts.len() => { let _ = std::fs::remove_file(&partial); let _ = m; }
+                Err(e) => { let _ = std::fs::remove_file(&partial); return Err(e); }
+            }
         }
-    }
-    let (partial, ext) = chosen.ok_or("mux")?;
-    times.insert("mux".into(), json!(t0.elapsed().as_secs_f64()));
+        let (partial, ext) = chosen.ok_or("mux")?;
+        let mux_s = t0.elapsed().as_secs_f64();
 
-    // 5. Verification: full GPU decode + frame count, streams, size/codec, length, sampled VMAF, SHA-256.
-    let t0 = Instant::now();
-    ctx.status(t(K::Verify).into(), 88.0);
-    let out_meta = probe(ctx, &partial)?;
-    let packets = packet_count(ctx, &partial)?;
-    let picked = work.join("final-samples.mkv");
-    let sel = format!("select='{}',setpts=N/(25*TB)", ranges_expr(&film_ranges));
-    let down = format!(",hwdownload,format={}", if depth == 8 { "nv12" } else { "p010le" });
-    let mut decoded = None;
-    let mut decode_path = "cuda";
-    for (hw, pick) in [(true, format!("{sel}{down}")), (false, sel.clone())] {
-        let mut a = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-stats"];
-        if hw { a.extend(args!["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]); }
-        a.extend(args!["-i", &partial, "-filter_complex", format!("[0:v:0]split=2[x][y];[y]{pick}[s]"), "-map", "[x]", "-f", "null", "-",
-                       "-map", "[s]", "-c:v", "ffv1", "-level", "3", "-slices", "16", "-threads", "4", "-fps_mode", "passthrough", "-y", &picked]);
-        match ctx.run(&a, None) {
-            Ok((_, err)) => { decoded = err.rsplit("frame=").next().and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse::<i64>().ok()); break; }
-            Err(Err::Msg(m)) if hw => { decode_path = "cpu"; let _ = m; }
-            Err(e) => return Err(e),
+        // 5. Verification: full GPU decode + frame count, streams, size/codec, length, sampled VMAF, SHA-256.
+        let t0 = Instant::now();
+        status(t(K::Verify).into(), 88.0);
+        // Return all verification errors through one path so even an early probe,
+        // decode or scoring error preserves the rejected file. Never preserve on cancel.
+        let picked = work.join("final-samples.mkv");
+        let verify = || -> R<_> {
+            let out_meta = probe(ctx, &partial)?;
+            let packets = packet_count(ctx, &partial)?;
+            let down = format!(",hwdownload,format={}", if depth == 8 { "nv12" } else { "p010le" });
+            let mut decoded = None;
+            let mut decode_path = "cuda";
+            for (hw, pick) in [(true, final_pick(&film_ranges, &down)), (false, final_pick(&film_ranges, ""))] {
+                let mut a = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-stats"];
+                if hw { a.extend(args!["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]); }
+                a.extend(args!["-i", &partial, "-filter_complex", format!("[0:v:0]split=2[x][y];[y]{pick}[s]"), "-map", "[x]", "-f", "null", "-",
+                               "-map", "[s]", "-c:v", "ffv1", "-level", "3", "-slices", "16", "-threads", "4", "-fps_mode", "passthrough", "-y", &picked]);
+                match ctx.run(&a, None) {
+                    Ok((_, err)) => { decoded = err.rsplit("frame=").next().and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse::<i64>().ok()); break; }
+                    Err(Err::Msg(m)) if hw => { decode_path = "cpu"; let _ = m; }
+                    Err(e) => return Err(e),
+                }
+            }
+            let mut problems: Vec<String> = Vec::new();
+            if decoded != Some(packets) { problems.push(format!("decoded {decoded:?} frames, packets {packets}")); }
+            match tl.expected {
+                Some(e) if packets != e => problems.push(format!("frames {packets}, expected {e}")),
+                None if !(tl.ideal - tl.mult.ceil() <= packets && packets <= tl.ideal) => problems.push(format!("frames {packets}, expected {}–{}", tl.ideal - tl.mult.ceil(), tl.ideal)),
+                _ => {}
+            }
+            let av = |m: &Value| streams(m).into_iter().filter(|s| s["codec_type"] == "audio" || s["codec_type"] == "subtitle").map(|s| s["codec_name"].clone()).collect::<Vec<_>>();
+            if av(meta) != av(&out_meta) { problems.push("audio/subtitle streams differ from the source".into()); }
+            let ov = streams(&out_meta).into_iter().find(|s| s["codec_type"] == "video").unwrap_or_default();
+            if (ov["width"].as_i64(), ov["height"].as_i64()) != (Some(job.out_w), Some(job.out_h)) || ov["codec_name"] != "av1" { problems.push("output size or codec does not match".into()); }
+            let v_dur = packets as f64 / tl.rate.f();
+            let src_dur = count as f64 / job.rate.f();
+            if (v_dur - src_dur).abs() > 2.0 / tl.rate.f() + 1e-6 { problems.push(format!("video length {v_dur:.3}s vs source {src_dur:.3}s")); }
+            let mut sync = Vec::new();
+            for s in streams(&out_meta).iter().filter(|s| s["codec_type"] == "audio") {
+                let d = s["duration"].as_str().or(out_meta["format"]["duration"].as_str()).and_then(|x| x.parse::<f64>().ok());
+                if let Some(d) = d { sync.push(json!({"stream": s["index"], "audio_seconds": d, "video_seconds": v_dur, "difference": d - v_dur})); }
+            }
+            if packet_count(ctx, &picked)? != n as i64 * sp.scored { problems.push("sampled frame count of the output does not match".into()); }
+            if !problems.is_empty() { return Err(problems.join("; ").into()); }
+            let finals = per_segment(&vmaf(ctx, work, &picked, &refp, None, &clip_ranges, model, 1, false)?, sp.scored, n)?;
+            if finals.len() != n || finals.iter().any(|c| c.frames != sp.scored as usize) {
+                return Err("incomplete final VMAF coverage".into());
+            }
+            Ok((packets, decoded, decode_path, sync, finals))
+        };
+        let (packets, decoded, decode_path, sync, finals) = match verify() {
+            Ok(v) => v,
+            Err(Err::Cancelled) => return Err(Err::Cancelled),
+            Err(Err::Msg(reason)) => {
+                ctx.check()?;
+                let mut kept = out_dir.join(format!("{base}.{ext}.partial"));
+                let mut k = 2;
+                while kept.exists() { kept = out_dir.join(format!("{base} ({k}).{ext}.partial")); k += 1; }
+                return Err(match std::fs::rename(&partial, &kept) {
+                    Ok(()) => format!("verification failed (kept {}): {reason}", kept.display()),
+                    Err(e) => format!("verification failed: {reason}. Could not keep {}: {e}", kept.display()),
+                }.into());
+            }
+        };
+        let final_ok = passes(&finals);
+        let scored_frames: usize = finals.iter().map(|c| c.frames).sum();
+        let mean = finals.iter().map(|c| c.mean * c.frames as f64).sum::<f64>() / scored_frames.max(1) as f64;
+        ctx.check()?;
+        let sha = file_sha256(&partial)?;
+        let verify_s = t0.elapsed().as_secs_f64();
+        ctx.check()?;
+        let clips = finals.iter().zip(&film_ranges).map(|(c, r)| {
+            let mut v = stat_json(c);
+            v["output_frames"] = json!([r.0, r.1]);
+            v
+        }).collect::<Vec<_>>();
+        totals[0] += encode_s;
+        totals[1] += mux_s;
+        totals[2] += verify_s;
+        attempts.push(json!({
+            "cq": q, "reason": if retry == 0 { "search" } else { "previous_samples_below_target" },
+            "clips": clips, "mean": mean, "passed": final_ok,
+            "seconds": {"encode": encode_s, "mux": mux_s, "verify": verify_s, "total": encode_s + mux_s + verify_s}
+        }));
+        if let Some(next) = retry_cq(q, retry, final_ok) {
+            // Only disposable intermediates in this job's private directory.
+            for path in [&video, &picked, &partial] { std::fs::remove_file(path)?; }
+            q = next;
+            continue;
         }
+        break (partial, base, ext, packets, decoded, decode_path, sync, sha, clips, mean, scored_frames, final_ok);
+    };
+    for (name, seconds) in ["encode", "mux", "verify"].into_iter().zip(totals) {
+        times.insert(name.into(), json!(seconds));
     }
-    let mut problems: Vec<String> = Vec::new();
-    if decoded != Some(packets) { problems.push(format!("decoded {decoded:?} frames, packets {packets}")); }
-    match tl.expected {
-        Some(e) if packets != e => problems.push(format!("frames {packets}, expected {e}")),
-        None if !(tl.ideal - tl.mult.ceil() <= packets && packets <= tl.ideal) => problems.push(format!("frames {packets}, expected {}–{}", tl.ideal - tl.mult.ceil(), tl.ideal)),
-        _ => {}
-    }
-    let av = |m: &Value| streams(m).into_iter().filter(|s| s["codec_type"] == "audio" || s["codec_type"] == "subtitle").map(|s| s["codec_name"].clone()).collect::<Vec<_>>();
-    if av(meta) != av(&out_meta) { problems.push("audio/subtitle streams differ from the source".into()); }
-    let ov = streams(&out_meta).into_iter().find(|s| s["codec_type"] == "video").unwrap_or_default();
-    if (ov["width"].as_i64(), ov["height"].as_i64()) != (Some(job.out_w), Some(job.out_h)) || ov["codec_name"] != "av1" { problems.push("output size or codec does not match".into()); }
-    let v_dur = packets as f64 / tl.rate.f();
-    let src_dur = count as f64 / job.rate.f();
-    if (v_dur - src_dur).abs() > 2.0 / tl.rate.f() + 1e-6 { problems.push(format!("video length {v_dur:.3}s vs source {src_dur:.3}s")); }
-    let mut sync = Vec::new();
-    for s in streams(&out_meta).iter().filter(|s| s["codec_type"] == "audio") {
-        let d = s["duration"].as_str().or(out_meta["format"]["duration"].as_str()).and_then(|x| x.parse::<f64>().ok());
-        if let Some(d) = d { sync.push(json!({"stream": s["index"], "audio_seconds": d, "video_seconds": v_dur, "difference": d - v_dur})); }
-    }
-    if packet_count(ctx, &picked)? != n as i64 * sp.scored { problems.push("sampled frame count of the output does not match".into()); }
-    let finals = per_segment(&vmaf(ctx, work, &picked, &refp, None, &clip_ranges, model, 1, false)?, sp.scored, n)?;
-    let final_ok = passes(&finals);
-    let scored_frames: usize = finals.iter().map(|c| c.frames).sum();
-    let mean = finals.iter().map(|c| c.mean * c.frames as f64).sum::<f64>() / scored_frames.max(1) as f64;
-    let sha = file_sha256(&partial)?;
-    times.insert("verify".into(), json!(t0.elapsed().as_secs_f64()));
-    if !problems.is_empty() { return Err(Err::Msg(format!("verification failed (kept {}): {}", partial.display(), problems.join("; ")))); }
 
     // Publish: never overwrite anything, never the source.
     let mut fin = out_dir.join(format!("{base}.{ext}"));
     let mut k = 2;
     while fin.exists() || fin == source { fin = out_dir.join(format!("{base} ({k}).{ext}")); k += 1; }
+    ctx.check()?;
     std::fs::rename(&partial, &fin)?;
     let fm = std::fs::metadata(&fin)?;
     let total_s = started.elapsed().as_secs_f64();
     let report = json!({
-        "status": "completed", "tool": "AV1Vault-Express", "version": env!("CARGO_PKG_VERSION"), "effective": effective,
+        "status": if final_ok { "completed" } else { "quality_failed" }, "tool": "AV1Vault-Express", "version": env!("CARGO_PKG_VERSION"), "effective": effective,
         "output": fin.to_string_lossy(), "source": source.to_string_lossy(), "output_bytes": fm.len(), "output_mtime_ns": mtime_ns(&fm),
         "output_sha256": sha, "source_bytes": src_meta.len(), "layout": job.layout.id(), "layout_basis": job.layout_basis,
         "source_frames": count, "source_rate": job.rate.s(), "output_frames": packets, "output_rate": tl.rate.s(),
         "resolution": {"source": [job.w, job.h], "output": [job.out_w, job.out_h], "upscaler": effective["upscaler"]},
         "interpolation": {"engine": if tl.interp { "fruc" } else { "none" }, "per_eye": job.layout != Layout::D2, "expected_frames": tl.expected, "ideal_frames": tl.ideal},
-        "encoder": {"codec": "av1_nvenc", "preset": PRESET, "cq": q, "cq_selection": note, "bit_depth": depth,
-                    "cq_search": {"method": method, "start": hint, "trials": trials.len()}},
+        "encoder": {"codec": "av1_nvenc", "preset": PRESET, "cq": q, "cq_selection": if selected != q { "lowered after final sample check" } else { note }, "bit_depth": depth,
+                    "cq_search": {"selected_cq": selected, "method": method, "start": hint, "trials": trials.len()}},
         "quality_audit": {"status": "sampled", "model": model, "gates": {"mean": TARGET_VMAF, "p5": TARGET_P5}, "search_trials": trials,
-                          "final_output_clips": finals.iter().zip(&film_ranges).map(|(c, r)| { let mut v = stat_json(c); v["output_frames"] = json!([r.0, r.1]); v }).collect::<Vec<_>>(),
+                          "attempts": attempts, "final_output_clips": clips,
                           "final_samples_pass": final_ok, "scored_frames": scored_frames, "total_frames": packets,
                           "coverage": scored_frames as f64 / packets as f64, "mean": mean,
                           "scope": "sampled spans only; not a per-frame audit"},
@@ -869,6 +1011,14 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
         "seconds": {"total": total_s, "detail": times},
     });
     write_atomic(report_path, serde_json::to_string_pretty(&report).unwrap_or_default().as_bytes())?;
+    if !final_ok {
+        let message = tf(K::BelowTarget, &[&fin.file_name().unwrap_or_default().to_string_lossy(), &q]);
+        ctx.status(message.clone(), 100.0);
+        ctx.log(message);
+        (ctx.emit)(Ev::Output(out_dir.to_path_buf()));
+        return Ok(Outcome::BelowTarget);
+    }
+    save_hint(ctx, &key, q);
     ctx.log(tf(K::Done, &[&fin.file_name().unwrap_or_default().to_string_lossy(), &q, &format!("{mean:.2}"), &format!("{total_s:.0}"),
                           &human(src_meta.len()), &human(fm.len())]));
     (ctx.emit)(Ev::Output(out_dir.to_path_buf()));
@@ -899,6 +1049,66 @@ pub fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn short_samples_keep_overlapping_frames() {
+        let p = sample_plan(60, Q::int(1), Q::int(30)).unwrap();
+        let spans: Vec<_> = p.starts.iter().map(|s| (s + p.skip, s + p.skip + p.scored)).collect();
+        assert_eq!(spans, [(10, 39), (17, 46), (23, 52)]);
+        let graph = final_pick(&spans, ",hwdownload,format=p010le");
+        assert_eq!(graph.matches("hwdownload").count(), 3);
+        assert!(graph.contains("concat=n=3"));
+        assert!(final_pick(&[(1, 5), (5, 9)], "").starts_with("select="));
+    }
+
+    #[test]
+    fn retry_floor_and_limit() {
+        assert_eq!(retry_cq(CQ_MIN, 0, false), None);
+        assert_eq!(retry_cq(CQ_MIN + 1, 0, false), Some(CQ_MIN));
+        assert_eq!(retry_cq(36, 0, true), None);
+        assert_eq!(retry_cq(36, 0, false), Some(35));
+        assert_eq!(retry_cq(35, 1, false), Some(34));
+        assert_eq!(retry_cq(34, 2, false), None);
+        assert_eq!(retry_cq(35, 1, true), None);
+    }
+
+    #[test]
+    fn skip_requires_verified_samples() {
+        let settings = json!({"rate": "60"});
+        let mut report = json!({"version":"1.0.0", "status":"completed", "effective":settings, "quality_audit":{}});
+        assert_eq!(prior_outcome(&report, &settings), Prior::Redo);
+        report["quality_audit"]["final_samples_pass"] = json!(false);
+        assert_eq!(prior_outcome(&report, &settings), Prior::Redo);
+        report["quality_audit"]["final_samples_pass"] = json!(true);
+        assert_eq!(prior_outcome(&report, &settings), Prior::Verified);
+        assert_eq!(prior_outcome(&report, &json!({"rate":"30"})), Prior::Redo);
+        assert!(legacy_runtime("changed *bin/ffmpeg.exe").is_none());
+    }
+
+    #[test]
+    fn below_target_needs_explicit_failed_audit() {
+        let settings = json!({"rate":"60"});
+        let mut r = json!({"status":"quality_failed", "version":env!("CARGO_PKG_VERSION"), "effective":settings});
+        assert_eq!(prior_outcome(&r, &settings), Prior::Redo);
+        for value in [json!(null), json!("false"), json!(true)] {
+            r["quality_audit"] = json!({"final_samples_pass":value});
+            assert_eq!(prior_outcome(&r, &settings), Prior::Redo);
+        }
+    }
+
+    #[test]
+    fn below_target_skipped_only_for_same_version_and_settings() {
+        let settings = json!({"rate": "60"});
+        let mut report = json!({"version": env!("CARGO_PKG_VERSION"), "status": "quality_failed", "effective": settings,
+                                "quality_audit": {"final_samples_pass": false}});
+        assert_eq!(prior_outcome(&report, &settings), Prior::BelowTarget);
+        assert_eq!(prior_outcome(&report, &json!({"rate": "30"})), Prior::Redo);
+        report["version"] = json!("1.0.0");
+        assert_eq!(prior_outcome(&report, &settings), Prior::Redo);
+        report["version"] = json!(env!("CARGO_PKG_VERSION"));
+        report["status"] = json!("failed");
+        assert_eq!(prior_outcome(&report, &settings), Prior::Redo);
+    }
+
     use super::*;
     #[test]
     fn cq_search_exhaustive() {

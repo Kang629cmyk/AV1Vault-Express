@@ -24,7 +24,7 @@ pub fn system_default() -> u8 {
 pub enum K {
     Title, Modes, ModeCompress, ModeInterp, ModeUpscale, ModeBoth, Drop, Idle, Stop, OpenOut, Language,
     Preflight, Missing, Corrupt, NoAv1, NoVideoFound, Added, FileHead, Skipped, Vfr, NoVideoStream, Vr, Hdr,
-    Already4k, Already60, Prepare, TryCq, Gpu, Mux, Verify, Done, Failed, Stopped, BatchDone, LowQuality,
+    Already4k, Already60, Prepare, TryCq, Gpu, Mux, Verify, Retry, BelowTarget, SkippedBelow, Done, Failed, Stopped, BatchDone, LowQuality,
     TooShort, Busy, Stopping, Plan, Eyes, Start,
 }
 
@@ -66,13 +66,16 @@ pub fn t(k: K) -> &'static str {
         K::Gpu => ["GPU 處理中：{0}／{1} 張，{2} fps（CQ {3}）", "GPU 处理中：{0}／{1} 帧，{2} fps（CQ {3}）", "GPU encoding: {0}/{1} frames, {2} fps (CQ {3})"],
         K::Mux => ["合併音軌、字幕與章節", "合并音轨、字幕与章节", "Adding audio, subtitles and chapters"],
         K::Verify => ["驗證成品", "验证成品", "Verifying the result"],
+        K::Retry => ["畫質未達標，自動改善中（{0}/{1}）", "画质未达标，自动改善中（{0}/{1}）", "Below target, retrying ({0}/{1})"],
+        K::BelowTarget => ["抽樣畫質未達標，已保留 {0}（CQ {1}）；相同設定下次會略過", "抽样画质未达标，已保留 {0}（CQ {1}）；相同设置下次会跳过", "Sample quality below target. Kept {0} (CQ {1}); it will be skipped next time with the same settings."],
+        K::SkippedBelow => ["上次抽樣畫質未達標（CQ {1}），相同設定不再重做，略過：{0}", "上次抽样画质未达标（CQ {1}），相同设置不再重做，跳过：{0}", "Below target last time (CQ {1}); same settings, not redone. Skipped: {0}"],
         K::Done => ["完成：{0}（CQ {1}，抽樣 VMAF {2}，{3} 秒，{4} → {5}）", "完成：{0}（CQ {1}，抽样 VMAF {2}，{3} 秒，{4} → {5}）", "Done: {0} (CQ {1}, sampled VMAF {2}, {3} s, {4} → {5})"],
         K::LowQuality => ["注意：最低 CQ 仍未達畫質門檻，已用最低 CQ 輸出", "注意：最低 CQ 仍未达画质门槛，已用最低 CQ 输出", "Note: even the lowest CQ missed the quality target; encoded at the lowest CQ"],
         K::Failed => ["失敗：{0}：{1}", "失败：{0}：{1}", "Failed: {0}: {1}"],
         K::TooShort => ["影片太短，無法抽樣驗證", "视频太短，无法抽样验证", "Video is too short to sample-verify"],
         K::Stopped => ["已停止", "已停止", "Stopped"],
         K::Stopping => ["正在停止…", "正在停止…", "Stopping…"],
-        K::BatchDone => ["全部完成：成功 {0}，略過 {1}，失敗 {2}", "全部完成：成功 {0}，跳过 {1}，失败 {2}", "All done: {0} converted, {1} skipped, {2} failed"],
+        K::BatchDone => ["處理完成｜成功 {0} 部｜略過 {1} 部｜品質未達標 {2} 部｜失敗 {3} 部", "处理完成｜成功 {0} 部｜跳过 {1} 部｜画质未达标 {2} 部｜失败 {3} 部", "All done | {0} converted | {1} skipped | {2} below quality target | {3} failed"],
         K::Busy => ["處理中，新加入的影片會排在後面", "处理中，新加入的视频会排在后面", "Busy; new videos are queued"],
         K::Eyes => ["左右式", "左右式", "side-by-side"],
         K::Start => ["，起點 {0}", "，起点 {0}", ", starting at {0}"],
