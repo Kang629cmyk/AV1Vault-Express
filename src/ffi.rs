@@ -48,6 +48,8 @@ extern "system" {
     pub fn SetWindowTextW(h: HWND, s: *const u16) -> i32;
     pub fn LoadCursorW(inst: HANDLE, name: *const u16) -> HANDLE;
     pub fn LoadIconW(inst: HANDLE, name: *const u16) -> HANDLE;
+    pub fn LoadImageW(inst: HANDLE, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> HANDLE;
+    pub fn GetSystemMetrics(i: i32) -> i32;
     pub fn AdjustWindowRectEx(r: *mut RECT, style: u32, menu: i32, ex: u32) -> i32;
     pub fn ShowWindow(h: HWND, cmd: i32) -> i32;
     pub fn EnableWindow(h: HWND, enable: i32) -> i32;

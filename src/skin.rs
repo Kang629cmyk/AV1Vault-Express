@@ -1,6 +1,8 @@
 use super::*;
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize};
 use Ordering::Relaxed as R;
+/// Client height in 96-dpi units; the bottom 40 hold the version and the 月影幽蘭 signature.
+pub const CLIENT_H: i32 = 664;
 pub const THEME: usize = 111;
 pub const COLOR: usize = 112;
 const THEMES: [&str; 3] = ["system", "light", "dark"];
@@ -114,6 +116,7 @@ extern "system" {
     fn CreateCompatibleDC(dc: HANDLE) -> HANDLE;
     fn CreateCompatibleBitmap(dc: HANDLE, w: i32, h: i32) -> HANDLE;
     fn DeleteDC(dc: HANDLE) -> i32;
+    fn CreateDIBSection(dc: HANDLE, info: *const BitmapInfo, usage: u32, bits: *mut *mut u8, section: HANDLE, offset: u32) -> HANDLE;
     fn BitBlt(
         dc: HANDLE,
         x: i32,
@@ -137,6 +140,79 @@ extern "system" {
         data: *mut u32,
         size: *mut u32,
     ) -> i32;
+}
+#[link(name = "msimg32")]
+extern "system" {
+    fn AlphaBlend(dc: HANDLE, x: i32, y: i32, w: i32, h: i32, src: HANDLE, sx: i32, sy: i32, sw: i32, sh: i32, f: u32) -> i32;
+}
+#[repr(C)]
+struct BitmapInfo {
+    size: u32,
+    width: i32,
+    height: i32,
+    planes: u16,
+    bits: u16,
+    compression: u32,
+    image_size: u32,
+    xppm: i32,
+    yppm: i32,
+    used: u32,
+    important: u32,
+    colors: u32,
+}
+/// 月影幽蘭 signature, pre-scaled for 100 / 125 / 150 / 200 % (tools/brand_raw.py): u32 width, u32 height,
+/// then top-down premultiplied BGRA. Embedded, so the program never reads brand files at run time.
+const SIGNATURES: [&[u8]; 4] = [
+    include_bytes!("../assets/brand/moon-jade-signature-28px.bgra"),
+    include_bytes!("../assets/brand/moon-jade-signature-35px.bgra"),
+    include_bytes!("../assets/brand/moon-jade-signature-42px.bgra"),
+    include_bytes!("../assets/brand/moon-jade-signature-56px.bgra"),
+];
+/// Signature height in 96-dpi units; smaller sizes blur the strokes of 蘭.
+const SIGNATURE_H: i32 = 28;
+/// Draws the signature with its right edge at `right` and top at `top` (device pixels), always in its own
+/// jade colours: it ignores the accent colour and the theme.
+unsafe fn signature(dc: HANDLE, right: i32, top: i32) {
+    let want = s(SIGNATURE_H);
+    let dims = |b: &[u8]| {
+        let n = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as i32;
+        (n(0), n(4))
+    };
+    // Exact size for the current scale, else the smallest larger one (shrinking blurs less than growing).
+    let raw = SIGNATURES
+        .iter()
+        .copied()
+        .find(|b| dims(b).1 >= want)
+        .unwrap_or(SIGNATURES[3]);
+    let (w, h) = dims(raw);
+    let info = BitmapInfo {
+        size: 40,
+        width: w,
+        height: -h,
+        planes: 1,
+        bits: 32,
+        compression: 0,
+        image_size: 0,
+        xppm: 0,
+        yppm: 0,
+        used: 0,
+        important: 0,
+        colors: 0,
+    };
+    let mut bits: *mut u8 = std::ptr::null_mut();
+    let bmp = CreateDIBSection(dc, &info, 0, &mut bits, std::ptr::null_mut(), 0);
+    if bmp.is_null() || bits.is_null() {
+        return;
+    }
+    std::ptr::copy_nonoverlapping(raw[8..].as_ptr(), bits, (w * h * 4) as usize);
+    let src = CreateCompatibleDC(dc);
+    let old = SelectObject(src, bmp);
+    let dw = w * want / h;
+    // AC_SRC_OVER, constant alpha 255, AC_SRC_ALPHA (per-pixel premultiplied alpha)
+    AlphaBlend(dc, right - dw, top, dw, want, src, 0, 0, w, h, 0x01ff_0000);
+    SelectObject(src, old);
+    DeleteDC(src);
+    DeleteObject(bmp);
 }
 #[link(name = "dwmapi")]
 extern "system" {
@@ -185,7 +261,8 @@ fn palette() -> Palette {
             ink: 0xf3f6ff,
             sub: 0xabb8ce,
             line: 0x41464f,
-            accent: [0x7fb6ff, 0x58dec7, 0xbba1ff, 0xff93ae, 0xffbc71][i],
+            // Teal (the default) is the 月影幽蘭 brand colour #38D9B0 on dark backgrounds.
+            accent: [0x7fb6ff, 0x38d9b0, 0xbba1ff, 0xff93ae, 0xffbc71][i],
             tint: [0x1b304d, 0x153935, 0x302648, 0x432536, 0x3c3022][i],
         }
     } else {
@@ -437,6 +514,9 @@ pub unsafe fn paint(h: HWND) {
     if v > 0 {
         g.boxy(24, 596, (712 * v / 1000).max(8), 8, 4, p.accent);
     }
+    // Footer: version on the left, the 月影幽蘭 signature on the right.
+    g.txt(24, 624, 300, SIGNATURE_H, concat!("v", env!("CARGO_PKG_VERSION")), 13, 400, p.sub, 0);
+    signature(mem, s(736), s(624));
     BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, 0x00cc0020);
     SelectObject(mem, old);
     DeleteObject(bmp);

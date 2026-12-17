@@ -478,7 +478,7 @@ fn gui(initial: Vec<PathBuf>) {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: inst,
-            hIcon: LoadIconW(std::ptr::null_mut(), 32512 as *const u16),
+            hIcon: LoadIconW(inst, 1 as *const u16), // assets/brand/moon-jade.ico (express.rc)
             hCursor: LoadCursorW(std::ptr::null_mut(), 32512 as *const u16),
             hbrBackground: std::ptr::null_mut(),
             lpszMenuName: std::ptr::null(),
@@ -495,7 +495,7 @@ fn gui(initial: Vec<PathBuf>) {
             left: 0,
             top: 0,
             right: s(760),
-            bottom: s(632),
+            bottom: s(skin::CLIENT_H),
         };
         AdjustWindowRectEx(&mut r, style, 0, 0x10); // WS_EX_ACCEPTFILES
         let title = wide("AV1Vault Express");
@@ -513,6 +513,14 @@ fn gui(initial: Vec<PathBuf>) {
             inst,
             std::ptr::null(),
         );
+        // Title bar and taskbar: load each size from the icon group instead of letting Windows shrink the big one.
+        for (kind, cx, cy) in [(0usize, 49, 50), (1, 11, 12)] {
+            // ICON_SMALL / ICON_BIG with SM_CXSMICON / SM_CXICON (and the CY pair)
+            let icon = LoadImageW(inst, 1 as *const u16, 1, GetSystemMetrics(cx), GetSystemMetrics(cy), 0);
+            if !icon.is_null() {
+                SendMessageW(hwnd, 0x0080, kind, icon as isize); // WM_SETICON
+            }
+        }
         // Allow drops from a non-elevated Explorer when this runs elevated.
         for m in [0x0233u32, 0x004A, 0x0049] {
             ChangeWindowMessageFilterEx(hwnd, m, 1, std::ptr::null_mut());

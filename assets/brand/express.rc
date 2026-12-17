@@ -1,0 +1,31 @@
+#pragma code_page(65001)
+// Windows resources: program icon and the version block shown in File Properties > Details.
+// Version numbers come from Cargo.toml through build.rs (EXPRESS_VER_* defines).
+
+1 ICON "moon-jade.ico"
+
+1 VERSIONINFO
+FILEVERSION EXPRESS_VER_MAJOR,EXPRESS_VER_MINOR,EXPRESS_VER_PATCH,0
+PRODUCTVERSION EXPRESS_VER_MAJOR,EXPRESS_VER_MINOR,EXPRESS_VER_PATCH,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040404B0"
+    BEGIN
+      VALUE "CompanyName", "月影幽蘭 Moonshade Orchid"
+      VALUE "FileDescription", "AV1Vault Express"
+      VALUE "FileVersion", EXPRESS_VER_STR
+      VALUE "InternalName", "AV1Vault-Express"
+      VALUE "LegalCopyright", "© 2026 月影幽蘭 Moonshade Orchid"
+      VALUE "OriginalFilename", "AV1Vault-Express.exe"
+      VALUE "ProductName", "AV1Vault Express"
+      VALUE "ProductVersion", EXPRESS_VER_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0404, 1200
+  END
+END
