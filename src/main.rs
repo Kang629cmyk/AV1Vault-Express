@@ -1,6 +1,7 @@
 //! AV1Vault Express: drop videos or folders, get AV1 files. No install, no Python.
 #![windows_subsystem = "windows"]
 
+mod archive_inbox;
 mod core;
 mod ffi;
 mod i18n;
@@ -81,6 +82,7 @@ fn worker(batch: Arc<Batch>, emit: Arc<dyn Fn(Ev) + Send + Sync>) -> (usize, usi
             q.clear();
             batch.running.store(false, Ordering::SeqCst);
             emit(Ev::Status(e.to_string(), -2.));
+            archive_inbox::batch(0, 0, 0, failed, false);
             return (0, 0, 0, failed);
         }
     };
@@ -117,6 +119,9 @@ fn worker(batch: Arc<Batch>, emit: Arc<dyn Fn(Ev) + Send + Sync>) -> (usize, usi
     skin::current(0, 0, "");
     if batch.cancel.load(Ordering::SeqCst) {
         emit(Ev::Log(t(K::Stopped).into()));
+    }
+    if !archive_inbox::batch(done, skipped, below, failed, batch.cancel.load(Ordering::SeqCst)) {
+        emit(Ev::Log("AV1Vault archive inbox unavailable.".into()));
     }
     emit(Ev::Log(tf(K::BatchDone, &[&done, &skipped, &below, &failed])));
     let value = if batch.cancel.load(Ordering::SeqCst) {

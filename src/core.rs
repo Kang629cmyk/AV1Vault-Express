@@ -1007,6 +1007,9 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
         "seconds": {"total": total_s, "detail": times},
     });
     write_atomic(report_path, serde_json::to_string_pretty(&report).unwrap_or_default().as_bytes())?;
+    if !crate::archive_inbox::send("report", &report) {
+        ctx.log("AV1Vault archive inbox unavailable. Original report retained.".into());
+    }
     if !final_ok {
         let message = tf(K::BelowTarget, &[&fin.file_name().unwrap_or_default().to_string_lossy(), &q]);
         ctx.status(message.clone(), 100.0);
