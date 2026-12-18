@@ -1,9 +1,25 @@
-# Stage only a local acceptance build. No applications are launched.
-param([Parameter(Mandatory)][string]$Base,[Parameter(Mandatory)][string]$Stream)
+# Local portable staging. Never launches applications or publishes a release.
+param([Parameter(Mandatory)][string]$Base,[string]$Library=$env:AV1VAULT_SHARED,
+      [string]$Destination,[switch]$Zip)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$dest = Join-Path $repo 'package\stream-lab'
-if(Test-Path -LiteralPath $dest){ throw "Use a fresh staging directory. Existing files left intact: $dest" }
+if(!$Library){$Library='J:/AV1Vault-Shared'}
+$version=(Get-Content -LiteralPath "$repo/vmaf-stream.version" -Raw).Trim()
+if($version -notmatch '^[0-9][a-z0-9._-]+$'){throw 'Invalid version lock'}
+$source=(Resolve-Path -LiteralPath "$Library/vmaf-stream/$version").Path
+$meta=Get-Content -LiteralPath "$source/version.json" -Raw|ConvertFrom-Json
+if($meta.version -cne $version -or $meta.interface -ne 'pipehandle-v1'){throw 'Wrong VMAF version or interface'}
+$Stream=Join-Path $source 'files'
+$pin=Get-Content -LiteralPath "$repo/src/vmaf-stream.json" -Raw|ConvertFrom-Json
+$names=@($pin.psobject.Properties)
+if($names.Count -ne 7 -or @(Get-ChildItem -LiteralPath $Stream -Force).Count -ne 7){throw 'Expected seven VMAF files'}
+foreach($item in Get-ChildItem -LiteralPath $Stream -Force){
+    if($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+       (Get-FileHash -LiteralPath $item.FullName).Hash -ne $pin.($item.Name)){throw "Unexpected runtime file: $($item.Name)"}
+}
+if(!$Destination){$Destination=Join-Path $repo "package/portable-$version"}
+$dest=[IO.Path]::GetFullPath($Destination)
+if((Test-Path -LiteralPath $dest) -or (Test-Path -LiteralPath "$dest.zip")){throw "Choose a new destination: $dest"}
 $baseDir = (Resolve-Path -LiteralPath $Base).Path
 $manifest = Get-Content -LiteralPath (Join-Path $baseDir 'SHA256SUMS.txt') -Encoding UTF8
 $staged = @()
@@ -30,7 +46,6 @@ $exeHash = (Get-FileHash -LiteralPath (Join-Path $dest $exe)).Hash.ToLowerInvari
 $utf = [Text.UTF8Encoding]::new($false)
 [IO.File]::WriteAllLines((Join-Path $dest 'SHA256SUMS.txt'),[string[]](@("$exeHash *$exe") + $staged),$utf)
 # Optional files are independently pinned inside the executable so a missing GPU component allows CPU scoring.
-$pin = Get-Content -LiteralPath (Join-Path $repo 'src/vmaf-stream.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $optional = Join-Path $dest 'bin/vmaf-stream'
 [void][IO.Directory]::CreateDirectory($optional)
 foreach($entry in $pin.PSObject.Properties){
@@ -41,3 +56,10 @@ foreach($entry in $pin.PSObject.Properties){
 Copy-Item -LiteralPath (Join-Path $baseDir 'LICENSES') -Destination $dest -Recurse
 Copy-Item -LiteralPath (Join-Path $repo 'docs/stream-lab.md') -Destination $dest
 Write-Output "Staged $($staged.Count + 1) mandatory and $(@($pin.PSObject.Properties).Count) optional files. EXE SHA256 $exeHash"
+
+Copy-Item -LiteralPath "$repo/vmaf-stream.version" -Destination $dest
+if(Get-ChildItem -LiteralPath $dest -Force -Recurse -Attributes ReparsePoint){throw 'Links cannot be shipped'}
+if($Zip){
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($dest,"$dest.zip",[IO.Compression.CompressionLevel]::Fastest,$false)
+}

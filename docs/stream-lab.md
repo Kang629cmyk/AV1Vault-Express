@@ -4,7 +4,11 @@
 
 ## 建置
 
-在 Windows 主機先用 build.cmd test --offline --locked 跑離線測試，再用 build.cmd build --release --offline --locked 編譯。執行 tools/stage-stream-lab.ps1，Base 指向原始免安裝版，Stream 指向 Studio 隔離版的 runtime/vmaf-stream。目的地是新的 package/stream-lab。免安裝版執行時無需 Python 或其他專案。
+在 Windows 主機先用 build.cmd test --offline --locked 跑離線測試，再用 build.cmd build --release --offline --locked 編譯。在儲存庫根目錄執行以下命令，Base 指向乾淨的原始免安裝包。工具從 vmaf-stream.version 指定的共用版本複製實體檔，逐檔對照 src/vmaf-stream.json，並拒絕封裝目錄連結。選用 -Destination 指定全新輸出位置。不要直接壓縮開發目錄。
+
+    ./tools/stage-stream-lab.ps1 -Base <原始免安裝版> -Zip
+
+開發時可用共用庫的 Bind-Development.ps1 -Product Express -Repo <專案目錄> 綁定 package/stream-lab/bin/vmaf-stream。共用庫預設位於 J:/AV1Vault-Shared，打包時可用 AV1VAULT_SHARED 或 -Library 變更。新版本請同時更新鎖定版本、雜湊、重新編譯、重新綁定，再打包。接收端不需共用庫。
 
 ## 驗收
 
