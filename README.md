@@ -1,79 +1,129 @@
-# AV1Vault Express
+<p align="center"><img src="docs/guide/moon-jade.png" alt="月影幽蘭 Moonshade Orchid" width="400"></p>
+
+<h1 align="center">AV1Vault Express</h1>
+
+<p align="center"><img src="docs/guide/moon-jade-icon.png" alt="" width="26"> Moonshade Orchid</p>
 
 **繁體中文** ｜ [简体中文](README.zh-Hans.md) ｜ [English](README.en.md)
 
-拖曳即轉檔的 AV1 工具：把影片或資料夾拖進視窗，自動完成**補幀、升頻與 AV1 壓縮**，再自動驗收成品。
-解壓縮就能用，不需要安裝 Python、FFmpeg 或任何其他環境。使用 NVIDIA 顯示卡編碼，部分剪輯片會由 CPU 解碼。
+<p align="center"><b>拖入影片，交給顯卡轉成 AV1。</b> 補幀、升頻、壓縮，一次完成。原片留在原處。</p>
 
-<p align="center">
-  <img src="docs/screenshots/main-dark-teal-zh-Hant.png" width="49%" alt="深色＋湖水綠">
-  <img src="docs/screenshots/main-light-violet-zh-Hant.png" width="49%" alt="淺色＋電競紫">
-</p>
+<p align="center"><strong>1.1.0-rc.1 · 候選版</strong> · Windows 10 / 11 x64 · NVIDIA RTX 40+</p>
 
-## 功能
+[**查看公開版與 SHA-256**](https://github.com/Kang629cmyk/AV1Vault-Express/releases/latest) · [Changelog](CHANGELOG.md)
 
-| 模式 | 內容 |
-|---|---|
-| 僅壓縮 | 保留原解析度與幀率，只做 AV1 硬體編碼 |
-| 補幀＋壓縮 | 低於 60 fps 才補幀，優先整數倍（30→60、29.97→59.94、25→50、23.976→47.952）；已達 60 fps 則保持原幀率 |
-| 升頻＋壓縮 | 解析度放大 2 倍，最高 4K（長邊 3840、短邊 2160） |
-| 補幀＋升頻＋壓縮 | 兩者都做 |
+此連結指向最新公開版。RC1 測試包另行提供。
 
-- **全部固定最快設定**，不用調任何參數，只要選擇上面四種模式之一。
-- **自動找畫質**：每部影片自動搜尋 CQ，抽樣片段必須達到平均 VMAF ≥ 93，且最差 5% 的影格（P5）≥ 91。上一部片的 CQ 只當作搜尋起點，最後一定實測確認。
-- **自動驗收**：成品用 GPU 完整解碼，核對影格數、音軌、字幕、章節與長度，抽樣片段重新評一次 VMAF，並計算 SHA-256。複驗未達標時，自動把 CQ 降 1 重新編碼，最多重試兩次；仍未達標就保留最後一版並標示「品質未達標」。報告存在輸出資料夾的 `.reports`。
-- **不碰原檔**：成品存到原影片旁的 `AV1Vault-Express` 資料夾。不會覆蓋任何檔案，同名時自動加上編號。
-- **智慧跳過**：已經轉過、而且實際設定相同的影片會直接跳過。同版本、同設定下品質未達標的影片也不會重做，但批次結果會列入「品質未達標」並提示。
-- **VR 支援**：左右式（SBS）、上下式（TB／OU）的片子會**左右眼分開**補幀與升頻，避免兩眼的畫面互相混入。
-- **介面**：繁中／简中／English；深色、淺色或跟隨系統；五種強調色。語言、配色與模式都會自動記住。
+<p align="center"><img src="docs/screenshots/preview-1.1.0-zh-Hant.png" width="720" alt="1.1.0-rc.1 編碼中 · 2 倍擷取，FPS 為合成短片的即時讀值"><br><em>1.1.0-rc.1 編碼中 · 2 倍擷取，FPS 為合成短片的即時讀值</em></p>
 
-<p align="center">
-  <img src="docs/screenshots/progress-cq-search-zh-Hant.png" width="49%" alt="搜尋 CQ 中">
-  <img src="docs/screenshots/progress-encoding-details-en.png" width="49%" alt="編碼中，顯示 FPS 與詳細資訊">
-</p>
+## 1.1.0 提升了什麼？
 
-進度條上方會顯示「批次進度 · 目前階段 · 檔名」，例如：
+本版為測試用候選版。已補齊自製 VMAF 評分元件的來源說明及執行庫授權文字。
 
-- 搜尋品質時：`1/2 · 搜尋品質：試 CQ 31（第 1 輪） · 影片.mp4`
-- 正式編碼時：`2/2 · GPU 編碼中（CQ 41） · 影片.mp4`，即時 FPS 顯示在右側
+這次重點是更可靠、等待更短。正式編碼速度、補幀和升頻的效果沒有改變。
 
-## 使用方式
+項目|1.0.1|1.1.0-rc.1
+---|---|---
+無損剪輯的影片|部分會少掉片頭畫面，驗收失敗|保留可見的片頭畫面，正常完成
+MKV 轉封裝的 MP4|可能抽錯一格，誤判未達標並重壓|抽樣已對齊
+畫質評分|CPU|GPU 優先，不能用時改用 CPU
+成品比原片大|沒有提示|完成時提醒
+Visual C++ 執行元件|系統沒有時可能無法開啟|主程式不再需要另外安裝
+正式編碼速度|相同|相同
+補幀、升頻效果|相同|相同
 
-1. `AV1Vault-Express-v1.0.2-rc.2-win64.zip` — 候選版請解壓到獨立資料夾。 升級不會自動掃描片庫。首次把只在 1.0.1 轉過的原片加入此版時，會再轉一次，舊成品保留。批次加入前請確認可用空間。同一版使用相同設定且驗收紀錄及成品仍相符時，重複拖入也會略過。
-2. 開啟 `AV1Vault-Express.exe`，選擇模式。
-3. 把影片或資料夾拖進視窗，或按「選擇影片並開始」。也可以把影片直接拖到 exe 圖示上，會沿用上次選的模式。
+**短片總耗時少約 20～38%**，實測為 RTX 4060 上的 1.0.2-rc.2 對比 1.0.1。同一支 MKV 轉封裝 MP4 的額外重壓從 **2 次降到 0 次**，成品從 **51.4 MB 降至 44.3 MB**。
 
-**需求**：NVIDIA GeForce RTX 40 系列或更新的顯示卡（需要 AV1 硬體編碼器）、較新的 NVIDIA 驅動程式、Windows 10/11 64 位元。處理 4K 影片建議 16 GB 以上的系統記憶體（實測 4K 10-bit 短片驗收階段約用 4.5–4.9 GB）。
+### 短片總耗時
 
-**限制**：
-- 可變幀率（VFR）的影片會跳過。
-- HDR 影片不補幀，因為硬體補幀只支援 8-bit。補過幀的成品是 8-bit AV1。
-- 檔案沒有立體標記、檔名也沒有 SBS／TB／OU 的 VR 片，會被當成 2D 處理。
+1080p30 · 兩支 40 秒影片的平均。
+VR SBS 3840×1920 · 一支 8 秒影片。
 
-## 處理流程
+項目|1.0.1|1.0.2-rc.2|降幅
+---|---:|---:|---:
+壓縮|46.5 s|36.5 s|-22%
+補幀|55 s|43.5 s|-21%
+升頻至 4K|150.5 s|93 s|-38%
+補幀＋升頻|219.5 s|153 s|-30%
+VR 壓縮|166 s|121 s|-27%
+VR 補幀|170 s|120 s|-29%
 
-```
-來源 ─► NVDEC 硬體解碼 ─► RTX VSR 升頻（2×，最高 4K）─► NVIDIA FRUC 硬體光流補幀 ─► AV1 NVENC
-          │                                                                         │
-          └──────────── 抽樣 3 段 × 1 秒，二分搜尋 CQ（VMAF 93／P5 91）◄──────────────┘
-                                                                                    ▼
-                         完整 GPU 解碼驗收、抽樣 VMAF 複評、SHA-256、報告 ─► 成品
-```
+RTX 4060 實測。測速版本為 1.0.2-rc.2，本候選版未重新計時。省下的主要是試壓和驗收時間，影片越長，節省比例可能越小。兩組影片長度不同，請勿互相比較。
 
-VR 片：兩個 NVEncC 程序各自處理一隻眼睛，輸出原始影格（Y4M），由程式拼回左右或上下排列，再交給第三個 NVEncC 編碼。這樣補幀和升頻不會跨越兩眼的交界。
+**純壓縮整片 VMAF**　第一支 94.8 → 94.4，成品小 8%。第二支 98.1 → 98.1，容量相同。
 
-## 本機測速與管線優化
+> [!WARNING]
+> **從 1.0.1 升級**　程式不會自動掃描片庫。第一次重新加入只在 1.0.1 處理過的原片時，會再轉一次並保留舊成品。批次加入前請先確認可用空間。
 
-詳細數字見 [docs/BENCHMARKS.md](docs/BENCHMARKS.md)。測試機：RTX 4060 8 GB、8 執行緒 CPU。
+<details>
+<summary>逐片秒數、測試方式與畫質</summary>
 
-| 項目（1080p） | 舊方法 | 現在 |
-|---|---:|---:|
-| 30→60 fps 補幀 | FFmpeg minterpolate（CPU）1.96 fps | NVIDIA FRUC＋AV1 編碼 **140.8 fps** |
-| 1080p→4K 升頻 | AnimeVideo ncnn 約 1 fps | RTX VSR Q2＋AV1 編碼 **68.0 fps** |
-| 1080p30→4K60 一次完成 | — | VSR＋FRUC＋AV1 **44.8 fps** |
-| CQ 搜尋次數 | 每部 4–5 次 | 上一部的 CQ 猜中時 **2 次** |
+斜線前後依序為兩支 1080p30 短片，各 40 秒。每版每支的壓縮和補幀各跑兩次，交換順序後取平均。升頻、補幀加升頻和 8 秒 VR SBS（3840×1920）每版各跑一次。測試依序進行，GPU 無其他工作。降幅以各組平均秒數計算，四捨五入至整數。
 
-## 從原始碼建置
+模式|1.0.1（秒）|1.0.2-rc.2（秒）|平均省時
+---|---:|---:|---:
+壓縮|44 / 49|34 / 39|10 s (22%)
+補幀|54 / 56|43 / 44|11.5 s (21%)
+升頻至 4K|151 / 150|93 / 93|57.5 s (38%)
+補幀＋升頻|228 / 211|158 / 148|66.5 s (30%)
+VR SBS 壓縮|166|121|45 s (27%)
+VR SBS 補幀|170|120|50 s (29%)
+
+只有 2D 純壓縮測了整片 VMAF。第一支從 94.8 降至 94.4，成品小 8%。第二支的分數和容量均相同。檔案不保證變小。
+
+[測試細節與歷史紀錄](docs/BENCHMARKS.md)
+
+</details>
+
+## 第一次轉檔
+
+請先更新 NVIDIA 驅動程式。處理 4K 建議至少 16 GB 系統記憶體。
+
+1. 將 `AV1Vault-Express-v1.1.0-rc.1-win64.zip` 完整解壓到獨立資料夾。
+2. 開啟 `AV1Vault-Express.exe`。只想轉格式就選「僅壓縮」。
+3. 拖入影片就會開始。完成後，在原片旁的 `AV1Vault-Express` 資料夾找成品。
+
+<p align="center"><img src="docs/guide/start-zh-Hant.png" width="640" alt="選模式、拖入原片，在原片旁的子資料夾查看成品"></p>
+
+## 該選哪一種模式？
+
+我想要|選這個模式|1080p30 範例
+---|---|---
+只轉 AV1|僅壓縮|**1080p30**
+動作更流暢|補幀＋壓縮|**1080p60**
+畫面更大|升頻＋壓縮|**4K30**
+兩者都要|補幀＋升頻＋壓縮|**4K60**
+
+上表以 16:9 SDR 影片為例。放大最多 2 倍，上限 3840×2160。低於 60 fps 才補幀，優先整數倍，例如 25 → 50、23.976 → 47.952。**補幀或升頻後，成品可能更大。**
+
+## 轉完後看哪裡？
+
+- **完成**　打開「詳細資訊」查看紀錄和輸出資料夾。同名成品會加上編號。
+- **略過**　同版、相同設定且紀錄與成品相符時不重做。想重轉可先移走舊成品，再拖入原片。可變幀率（VFR）也會略過。
+- **品質未達標**　最多重試兩次，仍未達標會保留最後一版。同版本、同設定下再次加入會保留警告。
+
+**VR 與 HDR**　左右式請用 `SBS`，上下式用 `TB` 或 `OU`。沒有立體標記和檔名提示會按 2D 處理。左右眼分開補幀和升頻。HDR 不補幀，補幀輸出為 8-bit。
+
+<details>
+<summary>驗收流程與畫質分數</summary>
+
+<p align="center"><img src="docs/guide/checks-zh-Hant.png" width="640" alt="試壓、編碼、解碼及畫質複驗"></p>
+
+通常取三段各約一秒的片段試壓，搜尋 CQ。每段平均 VMAF 至少 93，P5（第 5 百分位）至少 91。補幀和升頻以處理後的參考畫面評估壓縮損失，分數無法判斷動作是否自然。成品會完整解碼，並核對音軌、字幕、章節與長度。SHA-256 和驗收結果記在輸出資料夾的 `.reports`。
+
+</details>
+
+<details>
+<summary>進度與介面</summary>
+
+搜尋品質時會顯示 CQ 與試壓輪次，編碼時顯示 FPS。程式會記住語言、配色與模式。把影片拖到 EXE 圖示上會沿用上次模式。
+
+</details>
+
+---
+
+<details>
+<summary>從原始碼建置</summary>
 
 需要 Rust（MSVC 工具鏈）和 Visual Studio 2022 Build Tools（C++）。
 
@@ -84,7 +134,16 @@ build.cmd test --release
 
 產生的 `target\release\AV1Vault-Express.exe` 要跟 `bin\`（NVEncC、ffmpeg、ffprobe）以及 `SHA256SUMS.txt` 放在同一層才能執行。直接從 Release 的 ZIP 取用最簡單。
 
+</details>
+
 ## 授權
 
-- 本倉庫的原始碼：[MIT](LICENSE)。
-- Release 套件附帶的第三方元件（NVEncC：MIT；FFmpeg：GPLv3；NVIDIA 執行階段 DLL：依 NVIDIA SDK 條款、未經修改再散布）各自保留原本的授權。詳見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+Express 原始碼採用 [MIT](LICENSE)。自製 VMAF 評分元件基於 Netflix/vmaf（BSD-2-Clause-Patent），另附 LLVM、MinGW 執行庫。NVEncC、FFmpeg 和 NVIDIA 元件各自保留原授權。
+
+[Third-party notices](THIRD-PARTY-NOTICES.md) · [License texts](docs/third-party/)
+
+---
+
+<p align="center"><img src="docs/guide/moon-jade.png" alt="月影幽蘭 Moonshade Orchid" width="175"></p>
+
+[AV1Vault Express](https://github.com/Kang629cmyk/AV1Vault-Express)

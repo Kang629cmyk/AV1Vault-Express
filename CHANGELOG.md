@@ -1,5 +1,121 @@
 # Changelog
 
+## v1.1.0-rc.1
+
+### 繁體中文
+
+本版為測試用候選版。已補齊自製 VMAF 評分元件的來源說明及執行庫授權文字。
+
+這次重點是更可靠、等待更短。正式編碼速度、補幀和升頻的效果沒有改變。
+
+項目|1.0.1|1.1.0-rc.1
+---|---|---
+無損剪輯的影片|部分會少掉片頭畫面，驗收失敗|保留可見的片頭畫面，正常完成
+MKV 轉封裝的 MP4|可能抽錯一格，誤判未達標並重壓|抽樣已對齊
+畫質評分|CPU|GPU 優先，不能用時改用 CPU
+成品比原片大|沒有提示|完成時提醒
+Visual C++ 執行元件|系統沒有時可能無法開啟|主程式不再需要另外安裝
+正式編碼速度|相同|相同
+補幀、升頻效果|相同|相同
+
+#### 短片總耗時
+
+項目|1.0.1|1.0.2-rc.2|降幅
+---|---:|---:|---:
+壓縮|46.5 s|36.5 s|-22%
+補幀|55 s|43.5 s|-21%
+升頻至 4K|150.5 s|93 s|-38%
+補幀＋升頻|219.5 s|153 s|-30%
+VR 壓縮|166 s|121 s|-27%
+VR 補幀|170 s|120 s|-29%
+
+壓縮畫質 · 整片 VMAF，越高越好: 第一支，成品小 8% 94.8 → 94.4; 第二支，大小相同 98.1 → 98.1
+
+1080p30 · 兩支 40 秒影片的平均。
+VR SBS 3840×1920 · 一支 8 秒影片。
+
+RTX 4060 實測。測速版本為 1.0.2-rc.2，本候選版未重新計時。省下的主要是試壓和驗收時間，影片越長，節省比例可能越小。兩組影片長度不同，請勿互相比較。
+
+#### 從 1.0.1 升級
+
+程式不會自動掃描片庫。重新加入只在 1.0.1 轉過的原片時，會再轉一次，舊成品保留。批次加入前請先確認可用空間。
+
+### 简体中文
+
+本版为测试用候选版。补充了自编译 VMAF 评分组件的来源说明和运行库许可文本。
+
+这次重点是更可靠、等待更短。正式编码速度、补帧和放大的效果没有改变。
+
+项目|1.0.1|1.1.0-rc.1
+---|---|---
+无损剪辑的视频|部分会丢失开头画面，验收失败|保留可见的开头画面，正常完成
+MKV 转封装的 MP4|可能抽错一帧，误判未达标并重压|抽样已对齐
+画质评分|CPU|GPU 优先，不可用时改用 CPU
+成品比原片大|没有提示|完成时提醒
+Visual C++ 运行库|系统没有时可能无法打开|主程序不再需要另外安装
+正式编码速度|相同|相同
+补帧、放大效果|相同|相同
+
+#### 短片总耗时
+
+项目|1.0.1|1.0.2-rc.2|降幅
+---|---:|---:|---:
+压缩|46.5 s|36.5 s|-22%
+补帧|55 s|43.5 s|-21%
+放大至 4K|150.5 s|93 s|-38%
+补帧＋放大|219.5 s|153 s|-30%
+VR 压缩|166 s|121 s|-27%
+VR 补帧|170 s|120 s|-29%
+
+压缩画质 · 整片 VMAF，越高越好: 第一段，成品小 8% 94.8 → 94.4; 第二段，大小相同 98.1 → 98.1
+
+1080p30 · 两段 40 秒视频的平均。
+VR SBS 3840×1920 · 一段 8 秒视频。
+
+RTX 4060 实测。测速版本为 1.0.2-rc.2，本候选版未重新计时。省下的主要是试压和验收时间，视频越长，节省比例可能越小。两组视频长度不同，请勿互相比较。
+
+#### 从 1.0.1 升级
+
+程序不会自动扫描片库。重新加入只在 1.0.1 转过的原片时，会再次转码，旧成品保留。批量添加前请先确认可用空间。
+
+### English
+
+Release candidate for testing. Includes notices for the custom VMAF build and license texts for its runtime libraries.
+
+More reliable, with less waiting. Encoding speed, interpolation and upscaling results are unchanged.
+
+Area|1.0.1|1.1.0-rc.1
+---|---|---
+Losslessly cut videos|Some lost opening frames and failed verification|Visible opening frames kept, conversion completes
+MP4 remuxed from MKV|Could sample one frame off, then re-encode|Samples line up
+Quality scoring|CPU|GPU first, CPU as fallback
+Output larger than source|No notice|Notice when done
+Visual C++ runtime|App might not open without it|No separate install for the app
+Encoding speed|Same|Same
+Interpolation and upscaling|Same|Same
+
+#### Total time on short clips
+
+Area|1.0.1|1.0.2-rc.2|Change
+---|---:|---:|---:
+Compress|46.5 s|36.5 s|-22%
+Interpolate|55 s|43.5 s|-21%
+Upscale to 4K|150.5 s|93 s|-38%
+Both effects|219.5 s|153 s|-30%
+VR compress|166 s|121 s|-27%
+VR interpolate|170 s|120 s|-29%
+
+Compression quality · full-video VMAF, higher is better: First clip, 8% smaller output 94.8 → 94.4; Second clip, same size 98.1 → 98.1
+
+1080p30 · mean of two 40 s clips.
+VR SBS 3840×1920 · one 8 s clip.
+
+Measured on an RTX 4060. These comparisons used 1.0.2-rc.2. They have not been repeated on 1.1.0-rc.1. Most savings come from test encodes and verification, so longer videos may save a smaller share. The two groups use different clip lengths and are not comparable.
+
+#### Upgrading from 1.0.1
+
+The app does not scan your library. Adding a source converted only by 1.0.1 converts it again and keeps the old output. Check free space before adding a folder.
+
 ## v1.0.2-rc.2
 
 ### 繁體中文

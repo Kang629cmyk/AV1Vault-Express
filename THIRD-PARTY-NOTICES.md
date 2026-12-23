@@ -1,7 +1,7 @@
 AV1Vault Express — third-party components
 ==========================================
 
-This package redistributes the following components unmodified. Each keeps its own license.
+Components retain their respective licenses. The optional VMAF build in item 7 includes local modifications.
 
 1. NVEncC 9.44 (r4350) by rigaya                                   bin\NVEncC\NVEncC64.exe
    License: MIT (see NVEncC-license.txt; source https://github.com/rigaya/NVEnc).
@@ -39,6 +39,28 @@ This package redistributes the following components unmodified. Each keeps its o
 
 6. AV1Vault Express itself (AV1Vault-Express.exe), written in Rust, uses the crates serde_json
    (MIT/Apache-2.0) and sha2 (MIT/Apache-2.0).
+
+7. Optional GPU scoring runtime — bin/vmaf-stream (3.2.1-sm89-pipe.1)
+
+   vmaf.exe and libvmaf.dll are locally built from Netflix/vmaf 3.2.1 with
+   Windows/CUDA changes and the pipehandle-v1 input interface. Built for
+   Windows x64, CUDA 12.9, sm_89. This is not an official Netflix binary.
+   https://github.com/Netflix/vmaf/tree/f85a853692a8c730d0270cd733c8bb30b5b93b7c
+
+   vmaf_v0.6.1neg.json and vmaf_4k_v0.6.1.json are unchanged model files
+   from that source tree. These are separate from FFmpeg's built-in models.
+   Copyright (c) 2020 Netflix, Inc. — BSD-2-Clause-Patent.
+   See VMAF-BSD-2-Clause-Patent.txt and VMAF-component-notices.txt.
+
+   LLVM-MinGW 20261215 UCRT x86_64 runtime files (unmodified):
+   libc++.dll and libunwind.dll — Apache-2.0 with LLVM exceptions.
+   libwinpthread-1.dll — mingw-w64 winpthreads terms.
+   See LLVM-LICENSE.txt, Winpthreads.txt and MinGW-w64-runtime.txt.
+   https://github.com/mstorsjo/llvm-mingw
+
+   The license texts above and Rust-dependencies.txt are in LICENSES/
+   in the portable archive and docs/third-party/ in the source tree.
+   The seven scoring files are pinned in src/vmaf-stream.json.
 
 Hardware / driver requirements: NVIDIA GeForce RTX 40 series or newer (AV1 hardware encoder),
 recent NVIDIA driver. Windows 10/11 64-bit.

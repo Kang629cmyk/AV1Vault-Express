@@ -54,6 +54,11 @@ foreach($entry in $pin.PSObject.Properties){
     if((Get-FileHash -LiteralPath $to).Hash -ne $entry.Value){throw "CUDA runtime mismatch: $($entry.Name)"}
 }
 Copy-Item -LiteralPath (Join-Path $baseDir 'LICENSES') -Destination $dest -Recurse
+$licenseDir = Join-Path $dest 'LICENSES'
+foreach ($notice in 'VMAF-BSD-2-Clause-Patent.txt','VMAF-component-notices.txt','LLVM-LICENSE.txt','Winpthreads.txt','MinGW-w64-runtime.txt','Rust-dependencies.txt') {
+    Copy-Item -LiteralPath "$repo/docs/third-party/$notice" -Destination $licenseDir
+}
+Copy-Item -LiteralPath "$repo/THIRD-PARTY-NOTICES.md" -Destination "$licenseDir/THIRD-PARTY-NOTICES.txt" -Force
 $appVersion = (Get-Item -LiteralPath (Join-Path $dest $exe)).VersionInfo.ProductVersion
 $guide = Join-Path $repo 'docs/使用說明-README.txt'
 if (!$appVersion -or !(Get-Content -LiteralPath $guide -Encoding UTF8 -TotalCount 1).Replace([char]0x3000, [char]32).Contains("v$appVersion ")) {

@@ -1,71 +1,129 @@
-# AV1Vault Express
+<p align="center"><img src="docs/guide/moon-jade.png" alt="月影幽蘭 Moonshade Orchid" width="400"></p>
+
+<h1 align="center">AV1Vault Express</h1>
+
+<p align="center"><img src="docs/guide/moon-jade-icon.png" alt="" width="26"> Moonshade Orchid</p>
 
 [繁體中文](README.md) ｜ [简体中文](README.zh-Hans.md) ｜ **English**
 
-A drag-and-drop AV1 converter. Drop videos or folders on the window and it **interpolates frames, upscales and encodes to AV1** on its own, then checks the result.
-Unzip and run: no install, no Python, no FFmpeg setup. Encoding uses the NVIDIA GPU. Some edited clips use CPU decoding.
+<p align="center"><b>Drop a video. Let your GPU encode AV1.</b> Smooth motion, upscale and compress in one pass. Keep the original.</p>
 
-<p align="center">
-  <img src="docs/screenshots/main-dark-rose-en.png" width="49%" alt="Dark with rose accent">
-  <img src="docs/screenshots/batch-done-en.png" width="49%" alt="Batch finished, details open">
-</p>
+<p align="center"><strong>1.1.0-rc.1 · Release candidate</strong> · Windows 10 / 11 x64 · NVIDIA RTX 40+</p>
 
-## Features
+[**Public releases and SHA-256**](https://github.com/Kang629cmyk/AV1Vault-Express/releases/latest) · [Changelog](CHANGELOG.md)
 
-| Mode | What it does |
-|---|---|
-| Compress only | Keeps resolution and frame rate; AV1 hardware encode |
-| Interpolate | Only below 60 fps, whole multiples first (30→60, 29.97→59.94, 25→50, 23.976→47.952); 60 fps sources stay as they are |
-| Upscale | 2× resolution, capped at 4K (3840 long side, 2160 short side) |
-| Interpolate + upscale | Both |
+This link opens the latest public release. The RC1 test archive is distributed separately.
 
-- **Fixed fastest settings.** Nothing to tune: you only pick one of the four modes above.
-- **Automatic quality.** CQ is searched per video so the sampled spans reach a mean VMAF ≥ 93 and P5 ≥ 91 (P5 is the worst 5% of frames). The previous video's CQ is only a starting point; the result is always measured.
-- **Automatic checks.** The output is fully decoded on the GPU. Frame count, audio, subtitles, chapters and length are checked, the sampled spans are re-scored with VMAF, and a SHA-256 is computed. If the re-scored samples miss the targets, the video is re-encoded at CQ − 1, up to two retries; if it still misses, the last output is kept and marked "below quality target". Reports go to `.reports` in the output folder.
-- **Originals are never touched.** Results go to an `AV1Vault-Express` folder beside each video. Nothing is overwritten; a number is added when a name already exists.
-- **Smart skip.** Videos already converted with the same effective settings are skipped. A video that stayed below the quality target with the same version and settings is not redone either, but it is counted as "below quality target" in the batch result.
-- **VR.** Side-by-side and top-bottom videos are interpolated and upscaled **per eye**, so the two views never bleed into each other.
-- **Interface.** Traditional Chinese, Simplified Chinese and English; Light, Dark or System theme; five accent colours. Language, colours and mode are remembered.
+<p align="center"><img src="docs/screenshots/preview-1.1.0-en.png" width="720" alt="1.1.0-rc.1 during encoding · 2× capture. FPS is a live reading for a synthetic clip."><br><em>1.1.0-rc.1 during encoding · 2× capture. FPS is a live reading for a synthetic clip.</em></p>
 
-The line above the progress bar shows batch position, stage and file name, for example `2/2 · GPU encoding (CQ 41) · video.mp4`. While encoding, the live FPS appears on the right.
+## What changed in 1.1.0?
 
-## Usage
+Release candidate for testing. Includes notices for the custom VMAF build and license texts for its runtime libraries.
 
-1. `AV1Vault-Express-v1.0.2-rc.2-win64.zip` — Extract the release candidate to a separate folder. Upgrading does not scan your library. The first time you add a source converted only by 1.0.1, this build converts it again and keeps the old output. Check available space before adding a folder. Dragging the same input again with matching settings, a verified report and unchanged output skips it in this build.
-2. Run `AV1Vault-Express.exe` and pick a mode.
-3. Drop videos or folders on the window, or click "Select videos to start". You can also drop videos onto the exe icon; it uses the last mode.
+More reliable, with less waiting. Encoding speed, interpolation and upscaling results are unchanged.
 
-**Requirements:** NVIDIA GeForce RTX 40 series or newer (AV1 hardware encoder), a recent NVIDIA driver, Windows 10/11 64-bit. For 4K, 16 GB of system memory or more is recommended (a 4K 10-bit short clip used about 4.5–4.9 GB during verification).
+Area|1.0.1|1.1.0-rc.1
+---|---|---
+Losslessly cut videos|Some lost opening frames and failed verification|Visible opening frames kept, conversion completes
+MP4 remuxed from MKV|Could sample one frame off, then re-encode|Samples line up
+Quality scoring|CPU|GPU first, CPU as fallback
+Output larger than source|No notice|Notice when done
+Visual C++ runtime|App might not open without it|No separate install for the app
+Encoding speed|Same|Same
+Interpolation and upscaling|Same|Same
 
-**Limits:**
-- Variable-frame-rate videos are skipped.
-- HDR videos are not interpolated, because hardware frame interpolation is 8-bit only; interpolated results are 8-bit AV1.
-- A VR video with no stereo tag and no SBS/TB/OU in its name is treated as 2D.
+**About 20–38% less total time** on short clips tested on an RTX 4060 with 1.0.2-rc.2 versus 1.0.1. On one MP4 remuxed from MKV, extra encodes fell from **two to zero** and output size dropped from **51.4 MB to 44.3 MB**.
 
-## Pipeline
+### Total time on short clips
 
-```
-source ─► NVDEC ─► RTX VSR (2×, max 4K) ─► NVIDIA FRUC optical-flow interpolation ─► AV1 NVENC
-            │                                                                          │
-            └──────── 3 × 1 s sample spans, CQ search to VMAF 93 / P5 91 ◄─────────────┘
-                                                                                       ▼
-                 full GPU decode check, sampled VMAF re-score, SHA-256, report ─► result
-```
+1080p30 · mean of two 40 s clips.
+VR SBS 3840×1920 · one 8 s clip.
 
-VR: two NVEncC processes each handle one eye and emit raw frames (Y4M). The app stacks them back side-by-side or top-bottom and feeds a third NVEncC that encodes.
+Area|1.0.1|1.0.2-rc.2|Change
+---|---:|---:|---:
+Compress|46.5 s|36.5 s|-22%
+Interpolate|55 s|43.5 s|-21%
+Upscale to 4K|150.5 s|93 s|-38%
+Both effects|219.5 s|153 s|-30%
+VR compress|166 s|121 s|-27%
+VR interpolate|170 s|120 s|-29%
 
-## Local benchmarks
+Measured on an RTX 4060. These comparisons used 1.0.2-rc.2. They have not been repeated on 1.1.0-rc.1. Most savings come from test encodes and verification, so longer videos may save a smaller share. The two groups use different clip lengths and are not comparable.
 
-Test machine: RTX 4060 8 GB, 8-thread CPU. Full numbers in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) (Traditional Chinese).
+**Full-video VMAF, compression only** · Clip one scored 94.8 → 94.4 with an 8% smaller file. Clip two scored 98.1 → 98.1 with unchanged size.
 
-| Task (1080p) | Before | Now |
-|---|---:|---:|
-| 30→60 fps interpolation | FFmpeg minterpolate (CPU) 1.96 fps | NVIDIA FRUC + AV1 encode **140.8 fps** |
-| 1080p→4K upscale | AnimeVideo ncnn ~1 fps | RTX VSR Q2 + AV1 encode **68.0 fps** |
-| 1080p30→4K60 in one pass | — | VSR + FRUC + AV1 **44.8 fps** |
-| CQ search trials | 4–5 per video | **2** when the previous video's CQ is right |
+> [!WARNING]
+> **Upgrading from 1.0.1?** The app does not scan your library. Adding a source converted only by 1.0.1 will create another output and keep the old one. Check free space before dropping a folder.
 
-## Building from source
+<details>
+<summary>Per-clip times, method and quality</summary>
+
+Slash-separated values refer to two different 40-second 1080p30 clips in the same order. Compression and interpolation each averaged two runs per clip per version, alternating order. Upscaling, both effects and the 8-second 3840×1920 VR SBS tests ran once per case per version. Jobs ran sequentially on an otherwise idle GPU. Percentages use mean times per row, rounded to whole percentages.
+
+Mode|1.0.1 (s)|1.0.2-rc.2 (s)|Time saved
+---|---:|---:|---:
+Compress|44 / 49|34 / 39|10 s (22%)
+Interpolate|54 / 56|43 / 44|11.5 s (21%)
+Upscale to 4K|151 / 150|93 / 93|57.5 s (38%)
+Both effects|228 / 211|158 / 148|66.5 s (30%)
+VR SBS compress|166|121|45 s (27%)
+VR SBS interpolate|170|120|50 s (29%)
+
+Full-video VMAF was measured only for 2D compression. The first clip scored 94.8 → 94.4 with an 8% smaller file. The second had the same score and size. Smaller outputs are not guaranteed.
+
+[Method and earlier tests (Traditional Chinese)](docs/BENCHMARKS.md)
+
+</details>
+
+## Convert your first video
+
+Use a recent NVIDIA driver. For 4K, 16 GB of system RAM is recommended.
+
+1. Extract `AV1Vault-Express-v1.1.0-rc.1-win64.zip` into a separate folder.
+2. Open `AV1Vault-Express.exe`. Choose **Compress only** to keep the size and frame rate.
+3. Drop a video to start. Find the result in the `AV1Vault-Express` folder next to the source.
+
+<p align="center"><img src="docs/guide/start-en.png" width="640" alt="Pick a mode, drop a file and find its output in a subfolder"></p>
+
+## Which mode should I use?
+
+Goal|Mode|From 1080p30
+---|---|---
+AV1 only|Compress only|**1080p30**
+Smoother motion|Interpolate|**1080p60**
+Larger picture|Upscale|**4K30**
+Both|Interpolate + upscale|**4K60**
+
+Examples assume 16:9 SDR. Upscaling stops at 2× or 3840×2160. Interpolation applies below 60 fps and favors whole multiples, such as 25 → 50 or 23.976 → 47.952. **Either effect can increase file size.**
+
+## Read the result
+
+- **Done** · Open Details for logs and the output folder. Name conflicts get a number.
+- **Skipped** · Matching settings, a valid report and an unchanged result skip a repeat conversion. To redo it, move the output first. Variable frame rate (VFR) inputs are also skipped.
+- **Below target** · After up to two retries the last file is kept. The same version and settings retain the warning on a repeat run.
+
+**VR and HDR** · Use `SBS` for side-by-side or `TB` / `OU` for top-bottom in the filename. Without stereo metadata or a filename tag the video is treated as 2D. Effects run per eye. HDR skips interpolation. Interpolated output is 8-bit.
+
+<details>
+<summary>How quality checks work</summary>
+
+<p align="center"><img src="docs/guide/checks-en.png" width="640" alt="Sample, encode, decode and recheck"></p>
+
+CQ search typically samples three one-second clips. Each must average at least 93 VMAF with a 5th percentile of at least 91. Scores measure compression loss against processed reference frames. They cannot judge whether motion looks natural. Verification decodes the complete file and checks audio, subtitles, chapters and duration. Find SHA-256 and results in `.reports`.
+
+</details>
+
+<details>
+<summary>Progress and appearance</summary>
+
+The search shows CQ and trial number. Encoding shows live FPS. The app remembers your language, theme and mode. Drop a file onto the EXE to reuse the last mode.
+
+</details>
+
+---
+
+<details>
+<summary>Building from source</summary>
 
 Needs Rust (MSVC toolchain) and Visual Studio 2022 Build Tools with C++.
 
@@ -76,6 +134,16 @@ build.cmd test --release
 
 `target\release\AV1Vault-Express.exe` must sit next to `bin\` (NVEncC, ffmpeg, ffprobe) and `SHA256SUMS.txt`; the release ZIP is the easiest starting point.
 
+</details>
+
 ## License
 
-Source code in this repository: [MIT](LICENSE). The third-party components bundled in the release package keep their own licenses: NVEncC (MIT), FFmpeg (GPLv3), and the NVIDIA runtime DLLs (redistributed unmodified under NVIDIA's SDK terms). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Express source is licensed under [MIT](LICENSE). The custom scoring build uses Netflix/vmaf (BSD-2-Clause-Patent) and LLVM and MinGW runtime libraries. NVEncC, FFmpeg and NVIDIA components retain their respective licenses.
+
+[Third-party notices](THIRD-PARTY-NOTICES.md) · [License texts](docs/third-party/)
+
+---
+
+<p align="center"><img src="docs/guide/moon-jade.png" alt="月影幽蘭 Moonshade Orchid" width="175"></p>
+
+[AV1Vault Express](https://github.com/Kang629cmyk/AV1Vault-Express)
