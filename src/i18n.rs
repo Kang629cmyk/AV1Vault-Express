@@ -24,7 +24,7 @@ pub fn system_default() -> u8 {
 pub enum K {
     Title, Modes, ModeCompress, ModeInterp, ModeUpscale, ModeBoth, Drop, Idle, Stop, OpenOut, Language,
     Preflight, Missing, Corrupt, NoAv1, NoVideoFound, Added, FileHead, Skipped, Vfr, CutDecode, CutError, NoVideoStream, Vr, Hdr,
-    Already4k, Already60, Prepare, TryCq, Gpu, Mux, Verify, Retry, BelowTarget, SkippedBelow, Done, Failed, Stopped, BatchDone, LowQuality,
+    Already4k, Already60, Prepare, TryCq, Gpu, Mux, Verify, Retry, BelowTarget, SkippedBelow, Larger, Done, Failed, Stopped, BatchDone, LowQuality,
     TooShort, Busy, Stopping, Plan, Eyes, Start,
 }
 
@@ -71,6 +71,7 @@ pub fn t(k: K) -> &'static str {
         K::Retry => ["畫質未達標，自動改善中（{0}/{1}）", "画质未达标，自动改善中（{0}/{1}）", "Below target, retrying ({0}/{1})"],
         K::BelowTarget => ["抽樣畫質未達標，已保留 {0}（CQ {1}）；相同設定下次會略過", "抽样画质未达标，已保留 {0}（CQ {1}）；相同设置下次会跳过", "Sample quality below target. Kept {0} (CQ {1}); it will be skipped next time with the same settings."],
         K::SkippedBelow => ["上次抽樣畫質未達標（CQ {1}），相同設定不再重做，略過：{0}", "上次抽样画质未达标（CQ {1}），相同设置不再重做，跳过：{0}", "Below target last time (CQ {1}); same settings, not redone. Skipped: {0}"],
+        K::Larger => ["成品比原片大（{0} → {1}），請確認畫質和容量後再決定保留哪個版本。", "成品比原片大（{0} → {1}），请确认画质和容量后再决定保留哪个版本。", "Output is larger than the original ({0} → {1}). Compare quality and size before deciding which to keep."],
         K::Done => ["完成：{0}（CQ {1}，抽樣 VMAF {2}，{3} 秒，{4} → {5}）", "完成：{0}（CQ {1}，抽样 VMAF {2}，{3} 秒，{4} → {5}）", "Done: {0} (CQ {1}, sampled VMAF {2}, {3} s, {4} → {5})"],
         K::LowQuality => ["注意：最低 CQ 仍未達畫質門檻，已用最低 CQ 輸出", "注意：最低 CQ 仍未达画质门槛，已用最低 CQ 输出", "Note: even the lowest CQ missed the quality target; encoded at the lowest CQ"],
         K::Failed => ["失敗：{0}：{1}", "失败：{0}：{1}", "Failed: {0}: {1}"],

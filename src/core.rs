@@ -275,13 +275,25 @@ fn detect_preroll(ctx: &Ctx, src: &Path) -> R<bool> {
     Ok(has_preroll(&packets))
 }
 
+// A stream-copy cut can include a partial reorder queue in the declared
+// duration. Never add frames or relax the decoded output count.
+fn plausible_span(delta: f64, b_frames: bool) -> bool {
+    delta >= -1.01 && delta <= if b_frames { 2.01 } else { 1.01 }
+}
+
+// Seek inside the gap before the target. Remuxing millisecond timestamps
+// into a finer MP4 time base can put frame n just before n / fps.
+fn sample_seek(frame: i64, rate: Q) -> f64 {
+    (frame as f64 - 0.5).max(0.0) / rate.f()
+}
+
 fn visible_count(ctx: &Ctx, src: &Path, job: &Job) -> R<i64> {
     let (out, errors) = ctx.run(&args![&ctx.env.ffprobe, "-v", "error", "-select_streams", "V:0",
         "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", src], None)?;
     let n = out.trim().parse::<i64>().unwrap_or(0);
     let duration = job.video["duration"].as_str().and_then(|x| x.parse::<f64>().ok());
     if n <= 0 || !errors.trim().is_empty() ||
-        duration.is_some_and(|d| d > 0.0 && (d * job.rate.f() - n as f64).abs() > 1.01) {
+        duration.is_some_and(|d| d > 0.0 && !plausible_span(d * job.rate.f() - n as f64, job.video["has_b_frames"].as_i64().unwrap_or(0) > 0)) {
         return Err(t(K::CutError).into());
     }
     Ok(n)
@@ -742,6 +754,7 @@ fn prior_outcome(report: &Value, effective: &Value) -> Prior {
     // Same version and settings: retrying again would repeat the same encodes, so keep the last result.
     // v1.0.0 never wrote "quality_failed"; its below-target results are redone.
     if report["status"] == "quality_failed" && report["version"] == env!("CARGO_PKG_VERSION")
+        && report["quality_audit"]["sample_seek"] == "midpoint"
         && report["quality_audit"]["final_samples_pass"] == false {
         return Prior::BelowTarget;
     }
@@ -869,7 +882,7 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
     let mut a = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error"];
     let mut chain = Vec::new();
     for (i, s) in sp.starts.iter().enumerate() {
-        a.extend(args!["-ss", format!("{:.6}", Q::int(*s).div(job.rate).f()), "-i", source]);
+        a.extend(args!["-ss", format!("{:.6}", sample_seek(*s, job.rate)), "-i", source]);
         chain.push(format!("[{i}:v:0]trim=end_frame={},setpts=PTS-STARTPTS[v{i}]", sp.seg));
     }
     let graph = format!("{};{}concat=n={n}:v=1:a=0,setpts=N*{}/{}/TB[v]", chain.join(";"), (0..n).map(|i| format!("[v{i}]")).collect::<String>(), job.rate.d, job.rate.n);
@@ -1077,7 +1090,7 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
         "interpolation": {"engine": if tl.interp { "fruc" } else { "none" }, "per_eye": job.layout != Layout::D2, "expected_frames": tl.expected, "ideal_frames": tl.ideal},
         "encoder": {"codec": "av1_nvenc", "preset": PRESET, "cq": q, "cq_selection": if selected != q { "lowered after final sample check" } else { note }, "bit_depth": depth,
                     "cq_search": {"subsample": 1, "scoring": "every_frame", "selected_cq": selected, "method": method, "start": hint, "trials": trials.len()}},
-        "quality_audit": {"status": "sampled", "model": model, "gates": {"mean": TARGET_VMAF, "p5": TARGET_P5}, "search_trials": trials, "vmaf_calls": scoring.calls,
+        "quality_audit": {"sample_seek": "midpoint", "status": "sampled", "model": model, "gates": {"mean": TARGET_VMAF, "p5": TARGET_P5}, "search_trials": trials, "vmaf_calls": scoring.calls,
                           "attempts": attempts, "final_output_clips": clips,
                           "final_samples_pass": final_ok, "scored_frames": scored_frames, "total_frames": packets,
                           "coverage": scored_frames as f64 / packets as f64, "mean": mean,
@@ -1088,6 +1101,9 @@ fn run_film(ctx: &Ctx, source: &Path, meta: &Value, job: &Job, tl: &Tl, count: i
     write_atomic(report_path, serde_json::to_string_pretty(&report).unwrap_or_default().as_bytes())?;
     if !crate::archive_inbox::send("report", &report) {
         ctx.log("AV1Vault archive inbox unavailable. Original report retained.".into());
+    }
+    if fm.len() > src_meta.len() {
+        ctx.log(tf(K::Larger, &[&human(src_meta.len()), &human(fm.len())]));
     }
     if !final_ok {
         let message = tf(K::BelowTarget, &[&fin.file_name().unwrap_or_default().to_string_lossy(), &q]);
@@ -1178,6 +1194,8 @@ mod tests {
         let settings = json!({"rate": "60"});
         let mut report = json!({"version": env!("CARGO_PKG_VERSION"), "status": "quality_failed", "effective": settings,
                                 "quality_audit": {"final_samples_pass": false}});
+        assert_eq!(prior_outcome(&report, &settings), Prior::Redo);
+        report["quality_audit"]["sample_seek"] = json!("midpoint");
         assert_eq!(prior_outcome(&report, &settings), Prior::BelowTarget);
         assert_eq!(prior_outcome(&report, &json!({"rate": "30"})), Prior::Redo);
         report["version"] = json!("1.0.0");
@@ -1188,6 +1206,17 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn sample_timing_and_b_tail() {
+        assert_eq!(sample_seek(0, Q::int(30)), 0.0);
+        let s = sample_seek(151, Q::int(30));
+        assert!(s > 5.0 && s < 5.033);
+        assert!(plausible_span(2.0, true));
+        assert!(!plausible_span(2.0, false));
+        assert!(!plausible_span(-2.0, true));
+        assert!(!plausible_span(3.0, true));
+    }
+
     #[test]
     fn cut_preroll_flags() {
         assert!(has_preroll(&json!({"packets":[{"flags":"KD_"},{"flags":"___"}]})));
