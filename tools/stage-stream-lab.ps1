@@ -1,4 +1,4 @@
-# Local portable staging. Never launches applications or publishes a release.
+﻿# Local portable staging. Never launches applications or publishes a release.
 param([Parameter(Mandatory)][string]$Base,[string]$Library=$env:AV1VAULT_SHARED,
       [string]$Destination,[switch]$Zip)
 $ErrorActionPreference = 'Stop'
@@ -54,7 +54,14 @@ foreach($entry in $pin.PSObject.Properties){
     if((Get-FileHash -LiteralPath $to).Hash -ne $entry.Value){throw "CUDA runtime mismatch: $($entry.Name)"}
 }
 Copy-Item -LiteralPath (Join-Path $baseDir 'LICENSES') -Destination $dest -Recurse
-Copy-Item -LiteralPath (Join-Path $repo 'docs/stream-lab.md') -Destination $dest
+$appVersion = (Get-Item -LiteralPath (Join-Path $dest $exe)).VersionInfo.ProductVersion
+$guide = Join-Path $repo 'docs/使用說明-README.txt'
+if (!$appVersion -or !(Get-Content -LiteralPath $guide -Encoding UTF8 -TotalCount 1).Replace([char]0x3000, [char]32).Contains("v$appVersion ")) {
+    throw 'Executable and portable guide versions differ'
+}
+foreach ($file in @($guide, "$repo/CHANGELOG.md", "$repo/LICENSE", "$repo/THIRD-PARTY-NOTICES.md")) {
+    Copy-Item -LiteralPath $file -Destination $dest
+}
 Write-Output "Staged $($staged.Count + 1) mandatory and $(@($pin.PSObject.Properties).Count) optional files. EXE SHA256 $exeHash"
 
 Copy-Item -LiteralPath "$repo/vmaf-stream.version" -Destination $dest

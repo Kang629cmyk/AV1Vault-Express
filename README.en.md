@@ -31,7 +31,7 @@ The line above the progress bar shows batch position, stage and file name, for e
 
 ## Usage
 
-1. `AV1Vault-Express-v1.0.2-rc.1-win64.zip` — Extract the release candidate to a separate folder. Upgrading does not scan your library. Adding a source processed by 1.0.1 may create a second output. Existing files are kept. Dragging the same input again with matching settings, a verified report and unchanged output skips it in this build.
+1. `AV1Vault-Express-v1.0.2-rc.2-win64.zip` — Extract the release candidate to a separate folder. Upgrading does not scan your library. The first time you add a source converted only by 1.0.1, this build converts it again and keeps the old output. Check available space before adding a folder. Dragging the same input again with matching settings, a verified report and unchanged output skips it in this build.
 2. Run `AV1Vault-Express.exe` and pick a mode.
 3. Drop videos or folders on the window, or click "Select videos to start". You can also drop videos onto the exe icon; it uses the last mode.
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.0.2-rc.2
+
+### 繁體中文
+
+- 主程式靜態連結 MSVC 執行階段，移除對系統 VCRUNTIME140.dll 的直接依賴。免安裝包已補回三語使用說明。
+- 首次把只在 1.0.1 轉過的原片加入此版時，會再轉一次，舊成品保留。批次加入前請確認可用空間。
+
+### 简体中文
+
+- 主程序静态链接 MSVC 运行库，移除对系统 VCRUNTIME140.dll 的直接依赖。便携包已补回三语使用说明。
+- 首次将只在 1.0.1 转过的原片加入此版本时，会再次转码，保留旧成品。批量添加前请确认可用空间。
+
+### English
+
+- The executable now links the MSVC runtime statically and no longer imports VCRUNTIME140.dll. The portable package includes the trilingual user guide again.
+- The first time you add a source converted only by 1.0.1, this build converts it again and keeps the old output. Check available space before adding a folder.
+
 ## v1.0.2-rc.1
 
 ### 繁體中文
@@ -7,21 +24,21 @@
 - 修正部分 MKV 轉封裝 MP4 抽樣錯一格造成的低分和重壓。
 - 對含隱藏預解碼影格的剪輯片改用 FFmpeg 解碼可見畫面。B 幀片尾允許約兩格時長差，成品仍須完整解碼驗收。
 - 抽樣區間內逐幀評分，支援 GPU 評分和 CPU 備援。成品大於原片時顯示提醒。
-- 升級不會自動掃描片庫。重新加入 1.0.1 處理過的原片可能會再轉一次，舊成品保留。同一版使用相同設定且驗收紀錄及成品仍相符時，重複拖入也會略過。
+- 升級不會自動掃描片庫。首次把只在 1.0.1 轉過的原片加入此版時，會再轉一次，舊成品保留。批次加入前請確認可用空間。同一版使用相同設定且驗收紀錄及成品仍相符時，重複拖入也會略過。
 
 ### 简体中文
 
 - 修复部分 MKV 转封装 MP4 抽样错一帧导致的低分和重复转码。
 - 剪辑片含隐藏预解码帧时使用 FFmpeg 解码可见画面。B 帧片尾允许约两帧时长差，成品仍需完整解码验收。
 - 对采样区间逐帧评分，支持 GPU 评分和 CPU 回退。成品比原片大时显示提醒。
-- 升级不会自动扫描片库。重新加入 1.0.1 处理过的原片可能会再次转码，旧成品保留。同一版本使用相同设置且验收记录和成品仍匹配时，重复拖入也会跳过。
+- 升级不会自动扫描片库。首次将只在 1.0.1 转过的原片加入此版本时，会再次转码，保留旧成品。批量添加前请确认可用空间。同一版本使用相同设置且验收记录和成品仍匹配时，重复拖入也会跳过。
 
 ### English
 
 - Correct sample alignment for MP4 files remuxed from MKV to avoid false low scores and retries.
 - Decode visible frames with FFmpeg for cuts with hidden preroll. Allow about two frames of extra declared duration for B-frame cuts while verifying the full decoded output.
 - Score every frame within sampled spans with GPU scoring and CPU fallback. Warn when the output grows.
-- Upgrading does not scan your library. Adding a source processed by 1.0.1 may create a second output. Existing files are kept. Dragging the same input again with matching settings, a verified report and unchanged output skips it in this build.
+- Upgrading does not scan your library. The first time you add a source converted only by 1.0.1, this build converts it again and keeps the old output. Check available space before adding a folder. Dragging the same input again with matching settings, a verified report and unchanged output skips it in this build.
 
 ## v1.0.1
 

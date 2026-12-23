@@ -1,0 +1,3 @@
+# Keep the portable Windows launcher independent of a system VC++ Redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
