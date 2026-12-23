@@ -13,11 +13,12 @@ fn main() {
     }
     let ver = |k: &str| std::env::var(k).unwrap();
     let (major, minor, patch) = (ver("CARGO_PKG_VERSION_MAJOR"), ver("CARGO_PKG_VERSION_MINOR"), ver("CARGO_PKG_VERSION_PATCH"));
+    let full = ver("CARGO_PKG_VERSION");
     let res = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("express.res");
     let status = std::process::Command::new("rc.exe")
         .current_dir(&brand)
         .args(["/nologo", &format!("/dEXPRESS_VER_MAJOR={major}"), &format!("/dEXPRESS_VER_MINOR={minor}"),
-               &format!("/dEXPRESS_VER_PATCH={patch}"), &format!("/dEXPRESS_VER_STR=\"{major}.{minor}.{patch}\"")])
+               &format!("/dEXPRESS_VER_PATCH={patch}"), &format!("/dEXPRESS_VER_STR=\"{full}\"")])
         .arg("/fo").arg(&res).arg("express.rc")
         .status()
         .expect("rc.exe not found: build with build.cmd (Visual Studio C++ Build Tools and Windows SDK)");

@@ -3,7 +3,7 @@
 [繁體中文](README.md) ｜ [简体中文](README.zh-Hans.md) ｜ **English**
 
 A drag-and-drop AV1 converter. Drop videos or folders on the window and it **interpolates frames, upscales and encodes to AV1** on its own, then checks the result.
-Unzip and run: no install, no Python, no FFmpeg setup. The whole pipeline runs on the NVIDIA GPU.
+Unzip and run: no install, no Python, no FFmpeg setup. Encoding uses the NVIDIA GPU. Some edited clips use CPU decoding.
 
 <p align="center">
   <img src="docs/screenshots/main-dark-rose-en.png" width="49%" alt="Dark with rose accent">
@@ -31,7 +31,7 @@ The line above the progress bar shows batch position, stage and file name, for e
 
 ## Usage
 
-1. Download `AV1Vault-Express-v1.0.1-win64.zip` from [Releases](../../releases) and extract it anywhere (non-ASCII paths are fine).
+1. `AV1Vault-Express-v1.0.2-rc.1-win64.zip` — Extract the release candidate to a separate folder. Upgrading does not scan your library. Adding a source processed by 1.0.1 may create a second output. Existing files are kept. Dragging the same input again with matching settings, a verified report and unchanged output skips it in this build.
 2. Run `AV1Vault-Express.exe` and pick a mode.
 3. Drop videos or folders on the window, or click "Select videos to start". You can also drop videos onto the exe icon; it uses the last mode.
 

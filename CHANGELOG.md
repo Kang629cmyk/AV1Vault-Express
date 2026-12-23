@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.0.2-rc.1
+
+### 繁體中文
+
+- 修正部分 MKV 轉封裝 MP4 抽樣錯一格造成的低分和重壓。
+- 對含隱藏預解碼影格的剪輯片改用 FFmpeg 解碼可見畫面。B 幀片尾允許約兩格時長差，成品仍須完整解碼驗收。
+- 抽樣區間內逐幀評分，支援 GPU 評分和 CPU 備援。成品大於原片時顯示提醒。
+- 升級不會自動掃描片庫。重新加入 1.0.1 處理過的原片可能會再轉一次，舊成品保留。同一版使用相同設定且驗收紀錄及成品仍相符時，重複拖入也會略過。
+
+### 简体中文
+
+- 修复部分 MKV 转封装 MP4 抽样错一帧导致的低分和重复转码。
+- 剪辑片含隐藏预解码帧时使用 FFmpeg 解码可见画面。B 帧片尾允许约两帧时长差，成品仍需完整解码验收。
+- 对采样区间逐帧评分，支持 GPU 评分和 CPU 回退。成品比原片大时显示提醒。
+- 升级不会自动扫描片库。重新加入 1.0.1 处理过的原片可能会再次转码，旧成品保留。同一版本使用相同设置且验收记录和成品仍匹配时，重复拖入也会跳过。
+
+### English
+
+- Correct sample alignment for MP4 files remuxed from MKV to avoid false low scores and retries.
+- Decode visible frames with FFmpeg for cuts with hidden preroll. Allow about two frames of extra declared duration for B-frame cuts while verifying the full decoded output.
+- Score every frame within sampled spans with GPU scoring and CPU fallback. Warn when the output grows.
+- Upgrading does not scan your library. Adding a source processed by 1.0.1 may create a second output. Existing files are kept. Dragging the same input again with matching settings, a verified report and unchanged output skips it in this build.
+
 ## v1.0.1
 
 ### 繁體中文

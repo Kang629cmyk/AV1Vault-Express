@@ -3,7 +3,7 @@
 [繁體中文](README.md) ｜ **简体中文** ｜ [English](README.en.md)
 
 拖入即转码的 AV1 工具：把视频或文件夹拖进窗口，自动完成**补帧、放大与 AV1 压缩**，并自动验收成品。
-解压即可使用，无需安装 Python、FFmpeg 或其他环境。整条处理流程都在 NVIDIA 显卡上运行。
+解压即可使用，无需安装 Python、FFmpeg 或其他环境。使用 NVIDIA 显卡编码，部分剪辑视频由 CPU 解码。
 
 <p align="center">
   <img src="docs/screenshots/main-light-amber-zh-Hans.png" width="49%" alt="浅色＋橘黄色">
@@ -34,7 +34,7 @@
 
 ## 使用方法
 
-1. 在 [Releases](../../releases) 下载 `AV1Vault-Express-v1.0.1-win64.zip`，解压到任意位置，中文路径也可以。
+1. `AV1Vault-Express-v1.0.2-rc.1-win64.zip` — 候选版请解压到独立文件夹。 升级不会自动扫描片库。重新加入 1.0.1 处理过的原片可能会再次转码，旧成品保留。同一版本使用相同设置且验收记录和成品仍匹配时，重复拖入也会跳过。
 2. 打开 `AV1Vault-Express.exe`，选择模式。
 3. 把视频或文件夹拖进窗口，或点击“选择视频并开始”。也可以把视频直接拖到 exe 图标上，会沿用上次选择的模式。
 

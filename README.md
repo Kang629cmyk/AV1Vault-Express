@@ -3,7 +3,7 @@
 **繁體中文** ｜ [简体中文](README.zh-Hans.md) ｜ [English](README.en.md)
 
 拖曳即轉檔的 AV1 工具：把影片或資料夾拖進視窗，自動完成**補幀、升頻與 AV1 壓縮**，再自動驗收成品。
-解壓縮就能用，不需要安裝 Python、FFmpeg 或任何其他環境。整條處理流程都在 NVIDIA 顯示卡上執行。
+解壓縮就能用，不需要安裝 Python、FFmpeg 或任何其他環境。使用 NVIDIA 顯示卡編碼，部分剪輯片會由 CPU 解碼。
 
 <p align="center">
   <img src="docs/screenshots/main-dark-teal-zh-Hant.png" width="49%" alt="深色＋湖水綠">
@@ -39,7 +39,7 @@
 
 ## 使用方式
 
-1. 到 [Releases](../../releases) 下載 `AV1Vault-Express-v1.0.1-win64.zip`，解壓縮到任意位置，中文路徑也可以。
+1. `AV1Vault-Express-v1.0.2-rc.1-win64.zip` — 候選版請解壓到獨立資料夾。 升級不會自動掃描片庫。重新加入 1.0.1 處理過的原片可能會再轉一次，舊成品保留。同一版使用相同設定且驗收紀錄及成品仍相符時，重複拖入也會略過。
 2. 開啟 `AV1Vault-Express.exe`，選擇模式。
 3. 把影片或資料夾拖進視窗，或按「選擇影片並開始」。也可以把影片直接拖到 exe 圖示上，會沿用上次選的模式。
 
