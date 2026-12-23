@@ -1,6 +1,6 @@
-AV1Vault Express v1.1.0-rc.1　拖曳即轉檔 / 拖入即转码 / Drop-and-convert
+AV1Vault Express v1.1.0-rc.2　拖曳即轉檔 / 拖入即转码 / Drop-and-convert
 月影幽蘭 Moonshade Orchid
-1.1.0-rc.1  /  候選版  /  候选版  /  Release candidate
+1.1.0-rc.2  /  候選版  /  候选版  /  Release candidate
 Windows 10 / 11 x64   ·   NVIDIA RTX 40+   ·   AV1
 https://github.com/Kang629cmyk/AV1Vault-Express
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.1.0-rc.2
+
+- 繁中　GPU 評分加入 RTX 50 原生碼與 PTX，保留 RTX 40 原生碼。RTX 50 實機待驗，評分失敗時改用 CPU。
+- 简中　GPU 评分加入 RTX 50 原生代码和 PTX，保留 RTX 40 原生代码。RTX 50 尚待实机验证，评分失败时改用 CPU。
+- English　GPU scoring adds native RTX 50 code and PTX while retaining native RTX 40 code. RTX 50 hardware validation is pending. CPU scoring remains available as a fallback.
+
 ## v1.1.0-rc.1
 
 ### 繁體中文

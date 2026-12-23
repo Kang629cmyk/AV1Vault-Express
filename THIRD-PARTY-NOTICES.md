@@ -40,11 +40,11 @@ Components retain their respective licenses. The optional VMAF build in item 7 i
 6. AV1Vault Express itself (AV1Vault-Express.exe), written in Rust, uses the crates serde_json
    (MIT/Apache-2.0) and sha2 (MIT/Apache-2.0).
 
-7. Optional GPU scoring runtime — bin/vmaf-stream (3.2.1-sm89-pipe.1)
+7. Optional GPU scoring runtime — bin/vmaf-stream (3.2.1-sm89-sm120-ptx-pipe.2)
 
    vmaf.exe and libvmaf.dll are locally built from Netflix/vmaf 3.2.1 with
    Windows/CUDA changes and the pipehandle-v1 input interface. Built for
-   Windows x64, CUDA 12.9, sm_89. This is not an official Netflix binary.
+   Windows x64, CUDA 12.9, sm_89 + sm_120 cubins and compute_89 PTX. This is not an official Netflix binary.
    https://github.com/Netflix/vmaf/tree/f85a853692a8c730d0270cd733c8bb30b5b93b7c
 
    vmaf_v0.6.1neg.json and vmaf_4k_v0.6.1.json are unchanged model files

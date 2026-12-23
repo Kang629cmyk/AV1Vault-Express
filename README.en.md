@@ -8,13 +8,13 @@
 
 <p align="center"><b>Drop a video. Let your GPU encode AV1.</b> Smooth motion, upscale and compress in one pass. Keep the original.</p>
 
-<p align="center"><strong>1.1.0-rc.1 · Release candidate</strong> · Windows 10 / 11 x64 · NVIDIA RTX 40+</p>
+<p align="center"><strong>1.1.0-rc.2 · Release candidate</strong> · Windows 10 / 11 x64 · NVIDIA RTX 40+</p>
 
 [**Public releases and SHA-256**](https://github.com/Kang629cmyk/AV1Vault-Express/releases/latest) · [Changelog](CHANGELOG.md)
 
-This link opens the latest public release. The RC1 test archive is distributed separately.
+This link opens the latest public release. The RC2 test archive is distributed separately.
 
-<p align="center"><img src="docs/screenshots/preview-1.1.0-en.png" width="720" alt="1.1.0-rc.1 during encoding · 2× capture. FPS is a live reading for a synthetic clip."><br><em>1.1.0-rc.1 during encoding · 2× capture. FPS is a live reading for a synthetic clip.</em></p>
+<p align="center"><img src="docs/screenshots/preview-1.1.0-en.png" width="720" alt="RC1 synthetic clip · 360p30 → 720p60 · Live FPS for this clip only, not a 4K benchmark"><br><em>RC1 synthetic clip · 360p30 → 720p60 · Live FPS for this clip only, not a 4K benchmark</em></p>
 
 ## What changed in 1.1.0?
 
@@ -22,11 +22,11 @@ Release candidate for testing. Includes notices for the custom VMAF build and li
 
 More reliable, with less waiting. Encoding speed, interpolation and upscaling results are unchanged.
 
-Area|1.0.1|1.1.0-rc.1
+Area|1.0.1|1.1.0-rc.2
 ---|---|---
 Losslessly cut videos|Some lost opening frames and failed verification|Visible opening frames kept, conversion completes
 MP4 remuxed from MKV|Could sample one frame off, then re-encode|Samples line up
-Quality scoring|CPU|GPU first, CPU as fallback
+Quality scoring|CPU|GPU preferred on RTX 40/50, CPU fallback. RTX 50 hardware validation pending
 Output larger than source|No notice|Notice when done
 Visual C++ runtime|App might not open without it|No separate install for the app
 Encoding speed|Same|Same
@@ -48,7 +48,7 @@ Both effects|219.5 s|153 s|-30%
 VR compress|166 s|121 s|-27%
 VR interpolate|170 s|120 s|-29%
 
-Measured on an RTX 4060. These comparisons used 1.0.2-rc.2. They have not been repeated on 1.1.0-rc.1. Most savings come from test encodes and verification, so longer videos may save a smaller share. The two groups use different clip lengths and are not comparable.
+Measured on an RTX 4060. These comparisons used 1.0.2-rc.2. They have not been repeated on 1.1.0-rc.2. Most savings come from test encodes and verification, so longer videos may save a smaller share. The two groups use different clip lengths and are not comparable.
 
 **Full-video VMAF, compression only** · Clip one scored 94.8 → 94.4 with an 8% smaller file. Clip two scored 98.1 → 98.1 with unchanged size.
 
@@ -79,7 +79,7 @@ Full-video VMAF was measured only for 2D compression. The first clip scored 94.8
 
 Use a recent NVIDIA driver. For 4K, 16 GB of system RAM is recommended.
 
-1. Extract `AV1Vault-Express-v1.1.0-rc.1-win64.zip` into a separate folder.
+1. Extract `AV1Vault-Express-v1.1.0-rc.2-win64.zip` into a separate folder.
 2. Open `AV1Vault-Express.exe`. Choose **Compress only** to keep the size and frame rate.
 3. Drop a video to start. Find the result in the `AV1Vault-Express` folder next to the source.
 

@@ -8,13 +8,13 @@
 
 <p align="center"><b>拖入影片，交給顯卡轉成 AV1。</b> 補幀、升頻、壓縮，一次完成。原片留在原處。</p>
 
-<p align="center"><strong>1.1.0-rc.1 · 候選版</strong> · Windows 10 / 11 x64 · NVIDIA RTX 40+</p>
+<p align="center"><strong>1.1.0-rc.2 · 候選版</strong> · Windows 10 / 11 x64 · NVIDIA RTX 40+</p>
 
 [**查看公開版與 SHA-256**](https://github.com/Kang629cmyk/AV1Vault-Express/releases/latest) · [Changelog](CHANGELOG.md)
 
-此連結指向最新公開版。RC1 測試包另行提供。
+此連結指向最新公開版。RC2 測試包另行提供。
 
-<p align="center"><img src="docs/screenshots/preview-1.1.0-zh-Hant.png" width="720" alt="1.1.0-rc.1 編碼中 · 2 倍擷取，FPS 為合成短片的即時讀值"><br><em>1.1.0-rc.1 編碼中 · 2 倍擷取，FPS 為合成短片的即時讀值</em></p>
+<p align="center"><img src="docs/screenshots/preview-1.1.0-zh-Hant.png" width="720" alt="RC1 合成短片 · 360p30 → 720p60 · 畫面顯示即時 FPS，非 4K 測速"><br><em>RC1 合成短片 · 360p30 → 720p60 · 畫面顯示即時 FPS，非 4K 測速</em></p>
 
 ## 1.1.0 提升了什麼？
 
@@ -22,11 +22,11 @@
 
 這次重點是更可靠、等待更短。正式編碼速度、補幀和升頻的效果沒有改變。
 
-項目|1.0.1|1.1.0-rc.1
+項目|1.0.1|1.1.0-rc.2
 ---|---|---
 無損剪輯的影片|部分會少掉片頭畫面，驗收失敗|保留可見的片頭畫面，正常完成
 MKV 轉封裝的 MP4|可能抽錯一格，誤判未達標並重壓|抽樣已對齊
-畫質評分|CPU|GPU 優先，不能用時改用 CPU
+畫質評分|CPU|RTX 40／50 優先使用 GPU，失敗時改用 CPU。RTX 50 待實機驗證
 成品比原片大|沒有提示|完成時提醒
 Visual C++ 執行元件|系統沒有時可能無法開啟|主程式不再需要另外安裝
 正式編碼速度|相同|相同
@@ -79,7 +79,7 @@ VR SBS 補幀|170|120|50 s (29%)
 
 請先更新 NVIDIA 驅動程式。處理 4K 建議至少 16 GB 系統記憶體。
 
-1. 將 `AV1Vault-Express-v1.1.0-rc.1-win64.zip` 完整解壓到獨立資料夾。
+1. 將 `AV1Vault-Express-v1.1.0-rc.2-win64.zip` 完整解壓到獨立資料夾。
 2. 開啟 `AV1Vault-Express.exe`。只想轉格式就選「僅壓縮」。
 3. 拖入影片就會開始。完成後，在原片旁的 `AV1Vault-Express` 資料夾找成品。
 
