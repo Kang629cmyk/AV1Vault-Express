@@ -261,7 +261,34 @@ fn detect_layout(meta: &Value, video: &Value, path: &Path) -> (Layout, &'static 
     (Layout::D2, "assumed_2d")
 }
 
+// A non-keyframe cut may start with a discarded keyframe used only to
+// reconstruct visible pictures. Both NVEncC readers can skip the entire GOP.
+fn has_preroll(packets: &Value) -> bool {
+    packets["packets"].as_array().is_some_and(|ps| ps.iter().any(|p|
+        p["flags"].as_str().is_some_and(|flags| flags.contains('D'))))
+}
+
+fn detect_preroll(ctx: &Ctx, src: &Path) -> R<bool> {
+    let (out, _) = ctx.run(&args![&ctx.env.ffprobe, "-v", "error", "-select_streams", "V:0",
+        "-read_intervals", "%+#16", "-show_entries", "packet=flags", "-of", "json", src], None)?;
+    let packets: Value = serde_json::from_str(&out).map_err(|e| format!("ffprobe flags: {e}"))?;
+    Ok(has_preroll(&packets))
+}
+
+fn visible_count(ctx: &Ctx, src: &Path, job: &Job) -> R<i64> {
+    let (out, errors) = ctx.run(&args![&ctx.env.ffprobe, "-v", "error", "-select_streams", "V:0",
+        "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", src], None)?;
+    let n = out.trim().parse::<i64>().unwrap_or(0);
+    let duration = job.video["duration"].as_str().and_then(|x| x.parse::<f64>().ok());
+    if n <= 0 || !errors.trim().is_empty() ||
+        duration.is_some_and(|d| d > 0.0 && (d * job.rate.f() - n as f64).abs() > 1.01) {
+        return Err(t(K::CutError).into());
+    }
+    Ok(n)
+}
+
 struct Job {
+    preroll: bool,
     video: Value, w: i64, h: i64, rate: Q, layout: Layout, layout_basis: &'static str,
     out_w: i64, out_h: i64, eye_out: (i64, i64), upscale: bool, hdr: bool,
 }
@@ -290,7 +317,7 @@ fn plan_job(ctx: &Ctx, meta: &Value, path: &Path, mode: Mode) -> R<Option<Job>> 
     let (eye_w, eye_h) = match layout { Layout::Sbs => (w / 2, h), Layout::Tb => (w, h / 2), Layout::D2 => (w, h) };
     let eye_out = if upscale { (even(eye_w as f64 * factor), even(eye_h as f64 * factor)) } else { (eye_w, eye_h) };
     let (out_w, out_h) = match layout { Layout::Sbs => (eye_out.0 * 2, eye_out.1), Layout::Tb => (eye_out.0, eye_out.1 * 2), Layout::D2 => eye_out };
-    Ok(Some(Job { video, w, h, rate, layout, layout_basis: basis, out_w, out_h, eye_out, upscale, hdr }))
+    Ok(Some(Job { preroll: false, video, w, h, rate, layout, layout_basis: basis, out_w, out_h, eye_out, upscale, hdr }))
 }
 
 struct Tl { rate: Q, mult: Q, interp: bool, expected: Option<i64>, ideal: i64 }
@@ -368,9 +395,51 @@ fn pump(stderr: impl Read, progress: &mut dyn FnMut(i64, f64)) -> Vec<String> {
     }
 }
 
+// The input pipe carries only decoded pictures. Never pass hidden preroll
+// packets to NVEncC, and do not materialize an entire lossless movie on disk.
+struct InputPipe(Child);
+impl InputPipe {
+    fn finish(&mut self, ctx: &Ctx) -> R<()> {
+        let status = self.0.wait()?;
+        ctx.check()?;
+        if !status.success() { return Err(t(K::CutError).into()); }
+        Ok(())
+    }
+}
+impl Drop for InputPipe {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn source_input(ctx: &Ctx, job: &Job, src: &Path, dec: &str, pipes: &mut Vec<InputPipe>) -> R<(Vec<OsString>, Stdio)> {
+    let mut a = args![&ctx.env.nvencc, "--log-level", "info"];
+    if dec != "--y4m" {
+        a.extend(args![dec, "-i", src]);
+        return Ok((a, Stdio::null()));
+    }
+    let pix = match job.video["pix_fmt"].as_str() {
+        Some("yuv420p10le") => "yuv420p10le",
+        Some("yuv420p" | "yuvj420p") => "yuv420p",
+        _ => return Err(t(K::CutError).into()),
+    };
+    let cmd = args![&ctx.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-xerror",
+        "-noautorotate", "-i", src, "-map", "0:V:0", "-an", "-sn", "-dn",
+        "-fps_mode", "passthrough", "-pix_fmt", pix, "-strict", "-1",
+        "-f", "yuv4mpegpipe", "pipe:1"];
+    let mut decoder = InputPipe(ctx.spawn(&cmd, None, Stdio::null(), Stdio::piped(), Stdio::null())?);
+    let stdin = Stdio::from(decoder.0.stdout.take().unwrap());
+    pipes.push(decoder);
+    a.extend(args![dec, "-i", "-"]);
+    Ok((a, stdin))
+}
+
 /// One full pass of the processing chain over `src` into `tail` (encode or lossless reference).
 fn process(ctx: &Ctx, job: &Job, tl: &Tl, src: &Path, tail_args: &[OsString], hw_decode: bool, progress: &mut dyn FnMut(i64, f64)) -> R<()> {
-    let decoders: &[&str] = if hw_decode { &["--avhw", "--avsw"] } else { &["--avsw"] };
+    let decoders: &[&str] = if hw_decode && job.preroll { &["--y4m"] } else if hw_decode { &["--avhw", "--avsw"] } else { &["--avsw"] };
     let depth = if tl.interp { 8 } else { 10 };
     for (i, dec) in decoders.iter().enumerate() {
         let last = i + 1 == decoders.len();
@@ -381,14 +450,16 @@ fn process(ctx: &Ctx, job: &Job, tl: &Tl, src: &Path, tail_args: &[OsString], hw
 }
 
 fn pass_2d(ctx: &Ctx, job: &Job, tl: &Tl, src: &Path, dec: &str, tail_args: &[OsString], progress: &mut dyn FnMut(i64, f64)) -> R<()> {
-    let mut a = args![&ctx.env.nvencc, "--log-level", "info", dec, "-i", src];
+    let mut pipes = Vec::new();
+    let (mut a, stdin) = source_input(ctx, job, src, dec, &mut pipes)?;
     a.extend(vpp(job, tl, (job.out_w, job.out_h)));
-    a.extend(color_args(None));
+    a.extend(color_args((dec == "--y4m").then_some(&job.video)));
     a.extend_from_slice(tail_args);
-    let mut child = ctx.spawn(&a, None, Stdio::null(), Stdio::null(), Stdio::piped())?;
+    let mut child = ctx.spawn(&a, None, stdin, Stdio::null(), Stdio::piped())?;
     let log = pump(child.stderr.take().unwrap(), progress);
     let st = child.wait()?;
     ctx.check()?;
+    for pipe in &mut pipes { pipe.finish(ctx)?; }
     if !st.success() { return Err(Err::Msg(format!("NVEncC: {}", log[log.len().saturating_sub(6)..].join(" | ")))); }
     Ok(())
 }
@@ -422,11 +493,13 @@ fn pass_eyes(ctx: &Ctx, job: &Job, tl: &Tl, src: &Path, dec: &str, depth: i64, t
     let crops = match job.layout { Layout::Sbs => [format!("0,0,{},0", w / 2), format!("{},0,0,0", w / 2)], _ => [format!("0,0,0,{}", h / 2), format!("0,{},0,0", h / 2)] };
     let mut eyes = Vec::new();
     let tails: Arc<Mutex<Vec<String>>> = Arc::default();
+    let mut pipes = Vec::new();
     for crop in &crops {
-        let mut a = args![&ctx.env.nvencc, "--log-level", "info", dec, "-i", src, "--crop", crop];
+        let (mut a, stdin) = source_input(ctx, job, src, dec, &mut pipes)?;
+        a.extend(args!["--crop", crop]);
         a.extend(vpp(job, tl, job.eye_out));
         a.extend(args!["-c", "raw", "--output-depth", depth.to_string(), "-o", "-"]);
-        let mut c = ctx.spawn(&a, None, Stdio::null(), Stdio::piped(), Stdio::piped())?;
+        let mut c = ctx.spawn(&a, None, stdin, Stdio::piped(), Stdio::piped())?;
         let se = c.stderr.take().unwrap();
         let tails2 = tails.clone();
         std::thread::spawn(move || { let mut s = String::new(); let _ = BufReader::new(se).read_to_string(&mut s); tails2.lock().unwrap().push(tail(&s, 3)); });
@@ -486,6 +559,7 @@ fn pass_eyes(ctx: &Ctx, job: &Job, tl: &Tl, src: &Path, dec: &str, depth: i64, t
     let st_enc = enc.wait()?;
     let eye_ok = eyes.iter_mut().all(|c| c.wait().map(|s| s.success()).unwrap_or(false));
     ctx.check()?;
+    for pipe in &mut pipes { pipe.finish(ctx)?; }
     if !eye_ok { return Err(Err::Msg(format!("NVEncC (eye): {}", tails.lock().unwrap().join(" | ")))); }
     stacked?;
     if !st_enc.success() { return Err(Err::Msg(format!("NVEncC: {}", log[log.len().saturating_sub(6)..].join(" | ")))); }
@@ -714,19 +788,21 @@ fn convert_inner(ctx: &Ctx, source: &Path, mode: Mode, runtime_hash: &str) -> R<
     std::fs::create_dir_all(&report_dir)?;
 
     let meta = probe(ctx, &source)?;
-    let Some(job) = plan_job(ctx, &meta, &source, mode)? else { return Ok(Outcome::Skipped) };
+    let Some(mut job) = plan_job(ctx, &meta, &source, mode)? else { return Ok(Outcome::Skipped) };
+    job.preroll = detect_preroll(ctx, &source)?;
     let tl0 = timeline(None, &job, mode, 1);
     let depth = if tl0.interp { 8 } else { 10 }; // FRUC works in 8-bit; 10-bit output makes near-duplicate frames
     let model = if job.out_h > 1440 { "vmaf_4k_v0.6.1" } else { "vmaf_v0.6.1neg" };
 
     // Skip on what the output depends on (not on the mode button): source, runtime, size, rate, engine.
-    let effective = json!({
+    let mut effective = json!({
         "source": source.to_string_lossy(), "source_size": src_meta.len(), "source_mtime_ns": mtime_ns(&src_meta),
         "runtime": runtime_hash, "output_revision": OUTPUT_REVISION, "out": [job.out_w, job.out_h],
         "upscaler": if job.upscale { json!(format!("RTX VSR Q{VSR_QUALITY}")) } else { Value::Null },
         "rate": tl0.rate.s(), "interpolation": if tl0.interp { json!("fruc") } else { Value::Null }, "layout": job.layout.id(),
         "search_subsample": 1, "gates": [TARGET_VMAF, TARGET_P5], "cq_range": [CQ_MIN, CQ_MAX], "preset": PRESET, "samples": [SAMPLES, SAMPLE_SECONDS],
     });
+    if job.preroll { effective["source_decode"] = json!("ffmpeg_visible_y4m_v1"); }
     let report_for = |e: &Value| report_dir.join(format!("{stem}.{}.json", report_id(e)));
     let report_path = report_for(&effective);
     let mut expected = effective.clone();
@@ -759,7 +835,10 @@ fn convert_inner(ctx: &Ctx, source: &Path, mode: Mode, runtime_hash: &str) -> R<
         }
     }
 
-    let count = packet_count(ctx, &source)?;
+    let count = if job.preroll {
+        ctx.log(t(K::CutDecode).into());
+        visible_count(ctx, &source, &job)?
+    } else { packet_count(ctx, &source)? };
     let tl = timeline(Some(ctx), &job, mode, count);
     if job.layout != Layout::D2 {
         ctx.log(tf(K::Vr, &[&if job.layout == Layout::Sbs { t(K::Eyes).to_string() } else { "Top-Bottom".into() }, &job.layout_basis]));
@@ -1109,6 +1188,14 @@ mod tests {
     }
 
     use super::*;
+    #[test]
+    fn cut_preroll_flags() {
+        assert!(has_preroll(&json!({"packets":[{"flags":"KD_"},{"flags":"___"}]})));
+        assert!(has_preroll(&json!({"packets":[{"flags":"K__"},{"flags":"_D_"}]})));
+        assert!(!has_preroll(&json!({"packets":[{"flags":"K__"},{"flags":"___"}]})));
+        assert!(!has_preroll(&json!({})));
+    }
+
     #[test]
     fn cq_search_exhaustive() {
         for answer in CQ_MIN - 1..=CQ_MAX {

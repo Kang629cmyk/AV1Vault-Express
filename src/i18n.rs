@@ -23,7 +23,7 @@ pub fn system_default() -> u8 {
 #[allow(dead_code)] // some strings are only used by the older layout
 pub enum K {
     Title, Modes, ModeCompress, ModeInterp, ModeUpscale, ModeBoth, Drop, Idle, Stop, OpenOut, Language,
-    Preflight, Missing, Corrupt, NoAv1, NoVideoFound, Added, FileHead, Skipped, Vfr, NoVideoStream, Vr, Hdr,
+    Preflight, Missing, Corrupt, NoAv1, NoVideoFound, Added, FileHead, Skipped, Vfr, CutDecode, CutError, NoVideoStream, Vr, Hdr,
     Already4k, Already60, Prepare, TryCq, Gpu, Mux, Verify, Retry, BelowTarget, SkippedBelow, Done, Failed, Stopped, BatchDone, LowQuality,
     TooShort, Busy, Stopping, Plan, Eyes, Start,
 }
@@ -54,6 +54,8 @@ pub fn t(k: K) -> &'static str {
         K::Added => ["已加入 {0} 個影片", "已加入 {0} 个视频", "Added {0} video(s)"],
         K::FileHead => ["[{0}/{1}] {2}", "[{0}/{1}] {2}", "[{0}/{1}] {2}"],
         K::Skipped => ["已完成過，略過：{0}", "已完成过，跳过：{0}", "Already done, skipped: {0}"],
+        K::CutDecode => ["片頭含隱藏的預解碼影格，改用 FFmpeg 解碼可見畫面，再交給 GPU 編碼。", "片头含隐藏的预解码帧，改用 FFmpeg 解码可见画面，再交给 GPU 编码。", "Hidden preroll detected. Decoding visible frames with FFmpeg before GPU encoding."],
+        K::CutError => ["無法完整讀取剪輯片的可見影格。請從剪輯工具重新編碼匯出固定幀率影片後再試。", "无法完整读取剪辑片的可见帧。请从剪辑工具重新编码导出固定帧率视频后再试。", "Cannot reliably decode the edited clip. Re-export with re-encoding at a constant frame rate and retry."],
         K::Vfr => ["可變幀率（VFR）影片不處理，略過", "可变帧率（VFR）视频不处理，跳过", "Variable frame rate (VFR) video is not supported; skipped"],
         K::NoVideoStream => ["找不到影片軌，略過", "找不到视频轨，跳过", "No video stream; skipped"],
         K::Vr => ["偵測到 VR {0}（{1}），左右眼分開處理", "检测到 VR {0}（{1}），左右眼分开处理", "VR {0} detected ({1}); each eye is processed separately"],
